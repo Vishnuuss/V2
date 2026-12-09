@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClientSession } from "@/lib/client-auth";
 import { isWithinTraiWindowIST, normalizeIndianPhone } from "@/lib/compliance";
 import { getDemoDb } from "@/lib/demo-store";
 import { mapCampaignRow } from "@/lib/mappers";
@@ -6,6 +7,9 @@ import { createSarvamCampaign, triggerSingleOutboundCall } from "@/lib/sarvam";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 export async function GET(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const clientId = req.nextUrl.searchParams.get("clientId");
   const supabase = getSupabaseAdmin();
 
@@ -28,6 +32,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await req.json();
       const {

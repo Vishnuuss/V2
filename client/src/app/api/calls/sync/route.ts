@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClientSession } from "@/lib/client-auth";
 import {
   fetchSarvamInteractions,
   fetchSarvamTranscript,
@@ -64,6 +65,9 @@ function classifyInteraction(item: SarvamInteractionItem): {
  * call_logs, campaign_leads (strict timestamp matching), and 60s pulse billing.
  */
 export async function POST(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const { clientId, campaignId } = (await req.json()) as {
       clientId: string;

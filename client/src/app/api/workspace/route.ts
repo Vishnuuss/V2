@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClientSession } from "@/lib/client-auth";
 import { getDemoDb } from "@/lib/demo-store";
 import {
   mapAgentRow,
@@ -17,6 +18,9 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
  * Never exposes agency COGS or administrative mutation endpoints.
  */
 export async function GET(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const requestedClientId = req.nextUrl.searchParams.get("clientId");
   const supabase = getSupabaseAdmin();
 

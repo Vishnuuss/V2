@@ -9,7 +9,7 @@ interface AdminLoginScreenProps {
 }
 
 export function AdminLoginScreen({ onSuccess }: AdminLoginScreenProps) {
-  const [email, setEmail] = useState("angelmist2415@gmail.com");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -33,11 +33,16 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  if (webhookSecret && webhookSecret !== "whsec_replace_me") {
-    const valid = verifySarvamWebhookSignature(rawBody, signature, timestamp, webhookSecret);
-    if (!valid) {
-      return NextResponse.json({ error: "Invalid Sarvam-Signature" }, { status: 401 });
-    }
+  if (!webhookSecret || webhookSecret === "whsec_replace_me") {
+    return NextResponse.json(
+      { error: "Webhook secret is not configured." },
+      { status: 401 }
+    );
+  }
+
+  const valid = verifySarvamWebhookSignature(rawBody, signature, timestamp, webhookSecret);
+  if (!valid) {
+    return NextResponse.json({ error: "Invalid Sarvam-Signature" }, { status: 401 });
   }
 
   const payload = JSON.parse(rawBody);

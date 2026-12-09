@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClientSession } from "@/lib/client-auth";
 import { fetchSarvamTranscript } from "@/lib/sarvam";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
@@ -7,6 +8,9 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
  * and caches it back into `call_logs.transcript_json`.
  */
 export async function GET(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const clientId = req.nextUrl.searchParams.get("clientId") || "";
     const interactionId = req.nextUrl.searchParams.get("interactionId") || "";

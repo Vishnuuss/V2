@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClientSession } from "@/lib/client-auth";
 import { normalizeIndianPhone } from "@/lib/compliance";
 import { getDemoDb } from "@/lib/demo-store";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 export async function GET(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const clientId = req.nextUrl.searchParams.get("clientId");
   if (!clientId) {
     return NextResponse.json({ error: "clientId required" }, { status: 400 });
@@ -31,6 +35,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const { clientId, phoneNumber, reason = "manual_opt_out" } = (await req.json()) as {
     clientId: string;
     phoneNumber: string;
@@ -56,6 +63,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const clientId = req.nextUrl.searchParams.get("clientId");
   const phone = req.nextUrl.searchParams.get("phone");
   if (!clientId || !phone) {

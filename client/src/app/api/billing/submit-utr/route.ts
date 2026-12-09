@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClientSession } from "@/lib/client-auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 /**
@@ -6,6 +7,9 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
  * Status remains 'pending' until the owner verifies & adds credits on :3001.
  */
 export async function POST(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = (await req.json()) as {
       clientId: string;

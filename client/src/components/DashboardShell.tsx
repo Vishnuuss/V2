@@ -8,6 +8,7 @@ import {
   Command,
   CreditCard,
   LayoutDashboard,
+  LogOut,
   Megaphone,
   Menu,
   PhoneCall,
@@ -30,6 +31,7 @@ import { AgentsTab } from "./AgentsTab";
 import { BillingTab } from "./BillingTab";
 import { CallLogsTab } from "./CallLogsTab";
 import { CampaignsTab } from "./CampaignsTab";
+import { ClientLoginScreen } from "./ClientLoginScreen";
 import { OverviewTab } from "./OverviewTab";
 import { SingleCallTab } from "./SingleCallTab";
 
@@ -63,7 +65,9 @@ export function DashboardShell() {
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequestRecord[]>([]);
   const [selectedClientId, setSelectedClientId] = useState<string>("");
   const [prefillLead, setPrefillLead] = useState<{ phone: string; name: string } | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authedUser, setAuthedUser] = useState<{ email: string } | null>(null);
+  const [loading, setLoading] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -81,10 +85,15 @@ export function DashboardShell() {
   }, []);
 
   const loadWorkspaceData = useCallback(async (overrideClientId?: string) => {
+    setLoading(true);
     try {
       const targetId = overrideClientId ?? selectedClientId;
       const qs = targetId ? `?clientId=${encodeURIComponent(targetId)}` : "";
       const res = await fetch(`/api/workspace${qs}`);
+      if (res.status === 401) {
+        setAuthedUser(null);
+        return;
+      }
       const data = await res.json();
 
       setClients(data.clients || []);
@@ -106,8 +115,26 @@ export function DashboardShell() {
   }, [selectedClientId]);
 
   useEffect(() => {
-    loadWorkspaceData();
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : { authenticated: false }))
+      .then((data) => {
+        if (data.authenticated && data.user) {
+          setAuthedUser(data.user);
+          loadWorkspaceData();
+        }
+      })
+      .finally(() => setAuthChecked(true));
   }, [loadWorkspaceData]);
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setAuthedUser(null);
+    setClients([]);
+    setAgents([]);
+    setCampaigns([]);
+    setCallLogs([]);
+    setTransactions([]);
+  }
 
   const activeClient =
     clients.find((c) => c.id === selectedClientId) || clients[0];
@@ -129,7 +156,7 @@ export function DashboardShell() {
 
   // Automatic background sync from Sarvam whenever workspace loads or tab switches (every 20s)
   useEffect(() => {
-    if (!activeClient?.id) return;
+    if (!authedUser || !activeClient?.id) return;
     let cancelled = false;
 
     const autoSync = async () => {
@@ -158,7 +185,7 @@ export function DashboardShell() {
     };
   }, [activeClient?.id, loadWorkspaceData]);
 
-  if (loading) {
+  if (!authChecked || (authedUser && loading && clients.length === 0)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F4EFF0]">
         <motion.div
@@ -167,11 +194,19 @@ export function DashboardShell() {
           className="text-center"
         >
           <div className="mx-auto h-10 w-10 animate-spin rounded-full border-[3px] border-[#E5D6DA] border-t-[#8B3D52]" />
-          <p className="mt-3 text-sm font-semibold tracking-tight text-[#732F42]">
-            Preparing AISORIGIN Studio...
-          </p>
         </motion.div>
       </div>
+    );
+  }
+
+  if (!authedUser) {
+    return (
+      <ClientLoginScreen
+        onSuccess={(u) => {
+          setAuthedUser(u);
+          loadWorkspaceData();
+        }}
+      />
     );
   }
 
@@ -278,6 +313,20 @@ export function DashboardShell() {
             );
           })}
         </nav>
+
+        <div className="border-t border-white/10 p-4 space-y-2.5">
+          <p className="truncate px-1 text-[11px] font-medium text-[#F6ECEF]/80">
+            {authedUser.email}
+          </p>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-[#FAF8F8] hover:bg-white/20 cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign Out
+          </button>
+        </div>
       </aside>
 
       {/* Main Content */}

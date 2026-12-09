@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClientSession } from "@/lib/client-auth";
 import { triggerSingleOutboundCall } from "@/lib/sarvam";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
@@ -6,6 +7,9 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const { id } = await context.params;
     const body = (await req.json().catch(() => ({}))) as {

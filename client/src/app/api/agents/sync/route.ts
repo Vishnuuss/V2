@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClientSession } from "@/lib/client-auth";
 import { fetchSarvamDeployments } from "@/lib/sarvam";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
@@ -8,6 +9,9 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
  * unless matching client's assigned Sarvam deployment).
  */
 export async function POST(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const { clientId } = (await req.json()) as { clientId: string };
     const supabase = getSupabaseAdmin();

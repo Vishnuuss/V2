@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClientSession } from "@/lib/client-auth";
 import { getDemoDb } from "@/lib/demo-store";
 import { mapAgentRow } from "@/lib/mappers";
 import {
@@ -15,7 +16,10 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
  *   name, connectionStatus ("Connected" <-> "active", "Not Connected" <-> "pause"),
  *   and inboundSchedule (hours).
  */
-export async function POST() {
+export async function POST(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   return NextResponse.json(
     { error: "Agent creation is managed by your agency administrator." },
     { status: 403 }
@@ -23,6 +27,9 @@ export async function POST() {
 }
 
 export async function PATCH(req: NextRequest) {
+  if (!(await requireClientSession(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const {
