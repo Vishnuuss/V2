@@ -45,6 +45,7 @@ export async function POST(req: NextRequest) {
         windowEndIst = "19:00",
         maxRetries = 2,
         dispatchImmediately = true,
+        bypassTraiWindow = false,
         leads = [],
       } = body as {
         clientId: string;
@@ -54,9 +55,17 @@ export async function POST(req: NextRequest) {
         windowEndIst?: string;
         maxRetries?: number;
         dispatchImmediately?: boolean;
+        bypassTraiWindow?: boolean;
         leads: Array<{ name?: string; phone: string; variables?: Record<string, string> }>;
       };
       const safeMaxRetries = Math.min(5, Math.max(0, Number(maxRetries ?? 2)));
+
+    if (!clientId || !agentId) {
+      return NextResponse.json(
+        { error: "clientId and agentId are required." },
+        { status: 400 }
+      );
+    }
 
     if (!name?.trim() || !leads.length) {
       return NextResponse.json(
@@ -91,41 +100,97 @@ export async function POST(req: NextRequest) {
     const supabase = getSupabaseAdmin();
 
     if (supabase) {
-      const { data: client } = await supabase
-        .from("clients")
-        .select("*")
-        .eq("id", clientId)
-        .single();
-      const { data: agent } = await supabase
-        .from("agents")
-        .select("*")
-        .eq("id", agentId)
-        .single();
-      const { data: dndRows } = await supabase
-        .from("dnd_opt_outs")
-        .select("phone_e164")
-        .eq("client_id", clientId);
+      const [{ data: client }, { data: agent }, { data: dndRows }] = await Promise.all([
+        supabase.from("clients").select("*").eq("id", clientId).single(),
+        supabase
+          .from("agents")
+          .select("*")
+          .eq("id", agentId)
+          .eq("client_id", clientId)
+          .single(),
+        supabase
+          .from("dnd_opt_outs")
+          .select("phone_e164")
+          .eq("client_id", clientId),
+      ]);
+
+      if (!client) {
+        return NextResponse.json({ error: "Client workspace not found." }, { status: 404 });
+      }
+      if (client.status !== "active") {
+        return NextResponse.json(
+          { error: "Client workspace is paused or suspended. Contact AISORIGIN support." },
+          { status: 403 }
+        );
+      }
+      if (!agent) {
+        return NextResponse.json(
+          { error: "Selected Voice Agent not found for this workspace." },
+          { status: 404 }
+        );
+      }
+      if (!agent.is_active || agent.connection_status === "Not Connected") {
+        return NextResponse.json(
+          {
+            error:
+              "Selected Voice Agent is currently Not Connected / paused. Activate it in Voice Agents tab before launching.",
+          },
+          { status: 409 }
+        );
+      }
 
       const dndSet = new Set((dndRows || []).map((r) => r.phone_e164));
       const cleanLeads = normalizedLeads.filter((l) => !dndSet.has(l.phone));
       const dndSkipped = normalizedLeads.length - cleanLeads.length;
 
+      let currentBalance = Number(client.wallet_balance_inr);
+      const ratePerMin = Number(client.rate_per_min_inr);
+      if (dispatchImmediately && cleanLeads.length > 0 && currentBalance < ratePerMin) {
+        return NextResponse.json(
+          {
+            error: `Insufficient wallet balance to launch outbound campaign. Minimum 1 pulse (₹${ratePerMin}/min) required.`,
+          },
+          { status: 402 }
+        );
+      }
+
+      const orgId = client.sarvam_org_id || process.env.SARVAM_ORG_ID || "";
+      const workspaceId = client.sarvam_workspace_id || process.env.SARVAM_WORKSPACE_ID || "";
+      const apiKey = client.sarvam_api_key_enc || process.env.SARVAM_API_KEY || "";
+      const didNumber = agent.did_number || process.env.SARVAM_AGENT_PHONE_NUMBER || "";
+      const appId = agent.sarvam_app_id || process.env.SARVAM_APP_ID || "";
+
+      if (!orgId || !workspaceId || !apiKey || !appId || !didNumber) {
+        return NextResponse.json(
+          { error: "Sarvam workspace credentials or +91 DID missing for this agent." },
+          { status: 400 }
+        );
+      }
+
+      const windowCheck = isWithinTraiWindowIST(windowStartIst, windowEndIst);
+      const shouldDispatchNow =
+        dispatchImmediately &&
+        cleanLeads.length > 0 &&
+        (windowCheck.allowed || bypassTraiWindow);
+      const traiDeferred =
+        dispatchImmediately &&
+        cleanLeads.length > 0 &&
+        !windowCheck.allowed &&
+        !bypassTraiWindow;
+
       let sarvamCampaignId: string | undefined;
       let sarvamWarning: string | undefined;
-      const orgId = client?.sarvam_org_id || process.env.SARVAM_ORG_ID;
-      const workspaceId = client?.sarvam_workspace_id || process.env.SARVAM_WORKSPACE_ID;
-      const apiKey = client?.sarvam_api_key_enc || process.env.SARVAM_API_KEY;
 
-      if (orgId && workspaceId && apiKey && agent?.sarvam_app_id && cleanLeads.length > 0) {
+      if (shouldDispatchNow) {
         const res = await createSarvamCampaign({
           orgId,
           workspaceId,
           apiKey,
           name,
-          appId: agent.sarvam_app_id,
-          appVersion: agent.sarvam_app_version,
+          appId,
+          appVersion: agent.sarvam_app_version ?? 2,
           connectionId: agent.sarvam_connection_id || process.env.SARVAM_CONNECTION_ID || undefined,
-          agentPhoneNumber: agent.did_number,
+          agentPhoneNumber: didNumber,
           windowStartIst,
           windowEndIst,
           leads: cleanLeads,
@@ -182,32 +247,30 @@ export async function POST(req: NextRequest) {
         )
         .select();
 
-      // Dispatch outbound calls immediately when requested & within window (or test override)
-      const windowCheck = isWithinTraiWindowIST(windowStartIst, windowEndIst);
       let dispatchedCount = 0;
+      let pausedForBalance = false;
 
-      if (
-        (dispatchImmediately || windowCheck.allowed) &&
-        orgId &&
-        workspaceId &&
-        apiKey &&
-        agent?.sarvam_app_id &&
-        agent?.did_number
-      ) {
+      if (shouldDispatchNow) {
         const origin = process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin;
         const webhookUrl = origin.startsWith("https://")
           ? `${origin}/api/webhooks/sarvam?clientId=${clientId}`
           : undefined;
 
-        for (const leadRow of (insertedLeads || []).filter((l) => l.call_status === "queued")) {
+        const queuedLeads = (insertedLeads || []).filter((l) => l.call_status === "queued");
+        for (const leadRow of queuedLeads) {
+          if (currentBalance < ratePerMin) {
+            pausedForBalance = true;
+            break;
+          }
+
           const outRes = await triggerSingleOutboundCall({
             orgId,
             workspaceId,
             apiKey,
-            appId: agent.sarvam_app_id,
+            appId,
             appVersion: agent.sarvam_app_version ?? 2,
             connectionId: agent.sarvam_connection_id || process.env.SARVAM_CONNECTION_ID || undefined,
-            agentPhoneNumber: agent.did_number,
+            agentPhoneNumber: didNumber,
             userPhoneNumber: leadRow.phone_e164,
             webhookUrl,
             customContext: {
@@ -218,23 +281,25 @@ export async function POST(req: NextRequest) {
 
           if (outRes.ok && outRes.attemptId) {
             dispatchedCount += 1;
-            await supabase
-              .from("campaign_leads")
-              .update({ attempt_id: outRes.attemptId, call_status: "queued" })
-              .eq("id", leadRow.id);
-
-            await supabase.from("call_logs").insert({
-              client_id: clientId,
-              agent_id: agent.id,
-              campaign_id: campaign.id,
-              sarvam_attempt_id: outRes.attemptId,
-              direction: "outbound",
-              call_mode: "campaign",
-              from_number: agent.did_number,
-              to_number: leadRow.phone_e164,
-              lead_name: leadRow.lead_name || "Lead",
-              status: "queued",
-            });
+            currentBalance = Number((currentBalance - ratePerMin).toFixed(2));
+            await Promise.all([
+              supabase
+                .from("campaign_leads")
+                .update({ attempt_id: outRes.attemptId, call_status: "queued" })
+                .eq("id", leadRow.id),
+              supabase.from("call_logs").insert({
+                client_id: clientId,
+                agent_id: agent.id,
+                campaign_id: campaign.id,
+                sarvam_attempt_id: outRes.attemptId,
+                direction: "outbound",
+                call_mode: "campaign",
+                from_number: didNumber,
+                to_number: leadRow.phone_e164,
+                lead_name: leadRow.lead_name || "Lead",
+                status: "queued",
+              }),
+            ]);
           } else {
             sarvamWarning = outRes.error || sarvamWarning;
             await supabase
@@ -242,14 +307,23 @@ export async function POST(req: NextRequest) {
               .update({ call_status: "failed" })
               .eq("id", leadRow.id);
           }
+
+          if (queuedLeads.length > 1) {
+            await new Promise((r) => setTimeout(r, 200));
+          }
         }
 
-        if (dispatchedCount > 0) {
+        const nextStatus = pausedForBalance
+          ? "paused"
+          : dispatchedCount > 0
+          ? "running"
+          : campaign.status;
+        if (nextStatus !== campaign.status) {
           await supabase
             .from("campaigns")
-            .update({ status: "running" })
+            .update({ status: nextStatus })
             .eq("id", campaign.id);
-          campaign.status = "running";
+          campaign.status = nextStatus;
         }
       }
 
@@ -257,6 +331,9 @@ export async function POST(req: NextRequest) {
         mode: "live",
         campaign: mapCampaignRow(campaign),
         dispatchedCount,
+        pausedForBalance,
+        traiDeferred,
+        traiWindowCurrentIst: windowCheck.currentTimeIst,
         ...(sarvamWarning ? { sarvamWarning } : {}),
       });
     }

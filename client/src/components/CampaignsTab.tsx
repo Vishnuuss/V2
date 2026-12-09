@@ -104,6 +104,7 @@ export function CampaignsTab({
   const [windowStart, setWindowStart] = useState("09:00");
   const [windowEnd, setWindowEnd] = useState("19:00");
   const [maxRetries, setMaxRetries] = useState<number>(2);
+  const [bypassTrai, setBypassTrai] = useState(false);
   const [parsedLeads, setParsedLeads] = useState<ParsedLead[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
@@ -125,6 +126,23 @@ export function CampaignsTab({
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (!agents.length) {
+      setAgentId("");
+      return;
+    }
+    if (!agentId || !agents.some((a) => a.id === agentId)) {
+      setAgentId(agents[0].id);
+    }
+  }, [agents, agentId]);
+
+  const selectedAgent = agents.find((a) => a.id === (agentId || agents[0]?.id)) || null;
+  const lowBalanceBlocked = client.walletBalanceInr < client.ratePerMinInr;
+  const agentDisconnected = Boolean(
+    selectedAgent &&
+      (!selectedAgent.isActive || selectedAgent.connectionStatus === "Not Connected")
+  );
 
   function handleDownloadSampleCsv() {
     const csv = [
@@ -366,6 +384,7 @@ export function CampaignsTab({
           windowStartIst: windowStart,
           windowEndIst: windowEnd,
           maxRetries,
+          bypassTraiWindow: bypassTrai,
           leads: validUniqueLeads.map((l) => ({ name: l.name, phone: l.normalized! })),
         }),
       });
@@ -373,9 +392,14 @@ export function CampaignsTab({
       if (!res.ok) {
         setFeedback({ type: "err", msg: data.error || "Failed to launch campaign." });
       } else {
+        const msg = data.traiDeferred
+          ? `Campaign "${data.campaign.name}" saved as Scheduled (${data.campaign.totalLeads} lead(s), ${data.campaign.dndSkippedLeads} DND skipped). Current IST (${data.traiWindowCurrentIst}) is outside your ${windowStart}–${windowEnd} window.`
+          : data.pausedForBalance
+          ? `Campaign "${data.campaign.name}" dispatched ${data.dispatchedCount} call(s) and paused due to low wallet balance.`
+          : `Campaign "${data.campaign.name}" launched (${data.dispatchedCount ?? data.campaign.totalLeads} call(s) dispatched, ${data.campaign.dndSkippedLeads} DND skipped).`;
         setFeedback({
           type: "ok",
-          msg: `Campaign "${data.campaign.name}" launched (${data.dispatchedCount ?? data.campaign.totalLeads} call(s) dispatched, ${data.campaign.dndSkippedLeads} DND skipped).`,
+          msg,
         });
         setName("");
         setParsedLeads([]);
@@ -497,8 +521,31 @@ export function CampaignsTab({
             </select>
           </div>
 
-          {/* Full-width CSV Upload Dropzone */}
-          <div className="lg:col-span-12">
+          {/* TRAI Override + Full-width CSV Upload Dropzone */}
+          <div className="lg:col-span-12 space-y-3">
+            <label className="flex items-center gap-2.5 rounded-xl border border-[#EADDE1] bg-[#F3ECEE] px-3.5 py-2.5 text-xs text-[#766066] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={bypassTrai}
+                onChange={(e) => setBypassTrai(e.target.checked)}
+                className="h-4 w-4 accent-[#9B4F64]"
+              />
+              <span>
+                Allow immediate consented dialing even if current IST is outside Start–End window (otherwise saved as Scheduled)
+              </span>
+            </label>
+
+            {(lowBalanceBlocked || agentDisconnected) && (
+              <div className="flex items-center gap-2 rounded-xl border border-[#FCD34D] bg-[#FEF3C7] p-3 text-xs font-medium text-[#92400E]">
+                <ShieldAlert className="h-4 w-4 shrink-0" />
+                <span>
+                  {lowBalanceBlocked
+                    ? `Insufficient wallet balance (${formatINR(client.walletBalanceInr)}). Recharge in Wallet & Billing before launching outbound campaigns.`
+                    : `Selected agent "${selectedAgent?.name}" is Not Connected. Activate it in Voice Agents tab before launching.`}
+                </span>
+              </div>
+            )}
+
             <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#DCC4CB] bg-[#F3ECEE] p-6 text-center transition hover:border-[#9B4F64] cursor-pointer">
               <Upload className="h-6 w-6 text-[#9B4F64]" />
               <span className="mt-2 text-sm font-semibold text-[#2B1D21]">

@@ -40,6 +40,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (!clientId || !agentId) {
+      return NextResponse.json(
+        { error: "clientId and agentId are required." },
+        { status: 400 }
+      );
+    }
+
     const trai = isWithinTraiWindowIST("09:00", "19:00");
     if (!trai.allowed && !bypassTraiWindow) {
       return NextResponse.json(
@@ -55,14 +62,31 @@ export async function POST(req: NextRequest) {
 
     // LIVE MODE: Supabase + Sarvam Samvaad
     if (supabase) {
-      const { data: client, error: clientErr } = await supabase
-        .from("clients")
-        .select("*")
-        .eq("id", clientId)
-        .single();
+      const [{ data: client, error: clientErr }, { data: agent }, { data: dndHit }] =
+        await Promise.all([
+          supabase.from("clients").select("*").eq("id", clientId).single(),
+          supabase
+            .from("agents")
+            .select("*")
+            .eq("id", agentId)
+            .eq("client_id", clientId)
+            .single(),
+          supabase
+            .from("dnd_opt_outs")
+            .select("id")
+            .eq("client_id", clientId)
+            .eq("phone_e164", normalizedPhone)
+            .maybeSingle(),
+        ]);
 
       if (clientErr || !client) {
         return NextResponse.json({ error: "Client workspace not found in Supabase." }, { status: 404 });
+      }
+      if (client.status !== "active") {
+        return NextResponse.json(
+          { error: "Client workspace is paused or suspended. Contact AISORIGIN support." },
+          { status: 403 }
+        );
       }
       if (Number(client.wallet_balance_inr) < Number(client.rate_per_min_inr)) {
         return NextResponse.json(
@@ -70,37 +94,37 @@ export async function POST(req: NextRequest) {
           { status: 402 }
         );
       }
-
-      const { data: dndHit } = await supabase
-        .from("dnd_opt_outs")
-        .select("id")
-        .eq("client_id", clientId)
-        .eq("phone_e164", normalizedPhone)
-        .maybeSingle();
-
       if (dndHit) {
         return NextResponse.json(
           { error: `${normalizedPhone} is on the client DND / Opt-Out list.` },
           { status: 403 }
         );
       }
-
-      const { data: agent } = await supabase
-        .from("agents")
-        .select("*")
-        .eq("id", agentId)
-        .eq("client_id", clientId)
-        .single();
+      if (!agent) {
+        return NextResponse.json(
+          { error: "Selected Voice Agent not found for this workspace." },
+          { status: 404 }
+        );
+      }
+      if (!agent.is_active || agent.connection_status === "Not Connected") {
+        return NextResponse.json(
+          {
+            error:
+              "Selected Voice Agent is currently Not Connected / paused. Activate it in Voice Agents tab before dialing.",
+          },
+          { status: 409 }
+        );
+      }
 
       const orgId = client.sarvam_org_id || process.env.SARVAM_ORG_ID || "";
       const workspaceId = client.sarvam_workspace_id || process.env.SARVAM_WORKSPACE_ID || "";
       const apiKey = client.sarvam_api_key_enc || process.env.SARVAM_API_KEY || "";
-      const appId = agent?.sarvam_app_id || process.env.SARVAM_APP_ID || "";
-      const didNumber = agent?.did_number || process.env.SARVAM_AGENT_PHONE_NUMBER || "";
+      const appId = agent.sarvam_app_id || process.env.SARVAM_APP_ID || "";
+      const didNumber = agent.did_number || process.env.SARVAM_AGENT_PHONE_NUMBER || "";
 
-      if (!orgId || !workspaceId || !apiKey || !appId) {
+      if (!orgId || !workspaceId || !apiKey || !appId || !didNumber) {
         return NextResponse.json(
-          { error: "Sarvam credentials missing for this workspace. Fill .env.local or client settings." },
+          { error: "Sarvam credentials or +91 agent number missing for this workspace." },
           { status: 400 }
         );
       }
@@ -111,8 +135,8 @@ export async function POST(req: NextRequest) {
         workspaceId,
         apiKey,
         appId,
-        appVersion: agent?.sarvam_app_version ?? Number(process.env.SARVAM_APP_VERSION || 1),
-        connectionId: agent?.sarvam_connection_id || process.env.SARVAM_CONNECTION_ID || undefined,
+        appVersion: agent.sarvam_app_version ?? Number(process.env.SARVAM_APP_VERSION || 2),
+        connectionId: agent.sarvam_connection_id || process.env.SARVAM_CONNECTION_ID || undefined,
         agentPhoneNumber: didNumber,
         userPhoneNumber: normalizedPhone,
         webhookUrl: origin.startsWith("https://")

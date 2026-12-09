@@ -340,11 +340,13 @@ export async function fetchSarvamInteractions(params: {
   appId: string;
   apiKey: string;
   hoursBack?: number;
+  limit?: number;
 }): Promise<{ ok: boolean; items: SarvamInteractionItem[]; error?: string }> {
   const nowMs = Date.now();
   // +6h forward buffer covers IST/UTC timestamp skew in Sarvam analytics
   const endDt = new Date(nowMs + 6 * 3600 * 1000);
   const startDt = new Date(nowMs - (params.hoursBack ?? 168) * 3600 * 1000);
+  const safeLimit = Math.min(100, Math.max(1, Math.round(params.limit ?? 100)));
 
   const url = `${SARVAM_BASE}/analytics/v1/${encodeURIComponent(
     params.orgId
@@ -352,7 +354,7 @@ export async function fetchSarvamInteractions(params: {
     params.appId
   )}/interactions?start_datetime=${encodeURIComponent(
     startDt.toISOString()
-  )}&end_datetime=${encodeURIComponent(endDt.toISOString())}&limit=100`;
+  )}&end_datetime=${encodeURIComponent(endDt.toISOString())}&limit=${safeLimit}`;
 
   const res = await fetch(url, {
     headers: { "X-API-Key": params.apiKey },

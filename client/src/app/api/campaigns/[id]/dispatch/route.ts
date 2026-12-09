@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isWithinTraiWindowIST } from "@/lib/compliance";
 import { requireClientSession } from "@/lib/client-auth";
 import { triggerSingleOutboundCall } from "@/lib/sarvam";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
@@ -16,9 +17,11 @@ export async function POST(
       mode?: "pending" | "retry";
       leadId?: string;
       maxRetries?: number;
+      bypassTraiWindow?: boolean;
     };
     const mode = body.mode || "pending";
     const targetLeadId = body.leadId;
+    const bypassTraiWindow = body.bypassTraiWindow ?? true;
 
     const supabase = getSupabaseAdmin();
     if (!supabase) {
@@ -43,6 +46,20 @@ export async function POST(
       return NextResponse.json(
         { error: "Campaign is paused. Resume the campaign before dispatching." },
         { status: 409 }
+      );
+    }
+
+    const windowCheck = isWithinTraiWindowIST(
+      campaign.window_start_ist || "09:00",
+      campaign.window_end_ist || "19:00"
+    );
+    if (!windowCheck.allowed && !bypassTraiWindow) {
+      return NextResponse.json(
+        {
+          error: `Blocked by campaign TRAI window (${campaign.window_start_ist || "09:00"}–${campaign.window_end_ist || "19:00"} IST). Current IST is ${windowCheck.currentTimeIst}.`,
+          traiBlocked: true,
+        },
+        { status: 403 }
       );
     }
 
@@ -86,6 +103,21 @@ export async function POST(
         { status: 400 }
       );
     }
+    if (client.status !== "active") {
+      return NextResponse.json(
+        { error: "Client workspace is paused or suspended. Contact AISORIGIN support." },
+        { status: 403 }
+      );
+    }
+    if (!agent.is_active || agent.connection_status === "Not Connected") {
+      return NextResponse.json(
+        {
+          error:
+            "Voice Agent is currently Not Connected / paused. Activate it in Voice Agents tab before dialing.",
+        },
+        { status: 409 }
+      );
+    }
 
     const orgId = client.sarvam_org_id || process.env.SARVAM_ORG_ID || "";
     const workspaceId = client.sarvam_workspace_id || process.env.SARVAM_WORKSPACE_ID || "";
@@ -101,14 +133,29 @@ export async function POST(
       );
     }
 
+    let currentBalance = Number(client.wallet_balance_inr);
+    const ratePerMin = Number(client.rate_per_min_inr);
+    if (currentBalance < ratePerMin) {
+      if (campaign.status === "running") {
+        await supabase
+          .from("campaigns")
+          .update({ status: "paused", updated_at: new Date().toISOString() })
+          .eq("id", id);
+      }
+      return NextResponse.json(
+        {
+          error: `Insufficient wallet balance (₹${currentBalance.toFixed(2)}). Top up credits in Wallet & Billing before dialing.`,
+          pausedForBalance: true,
+        },
+        { status: 402 }
+      );
+    }
+
     const dndSet = new Set((dndRows || []).map((r) => r.phone_e164));
     const origin = process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin;
     const webhookUrl = origin.startsWith("https://")
       ? `${origin}/api/webhooks/sarvam?clientId=${client.id}`
       : undefined;
-
-    let currentBalance = Number(client.wallet_balance_inr);
-    const ratePerMin = Number(client.rate_per_min_inr);
 
     let dispatched = 0;
     let dndBlocked = 0;

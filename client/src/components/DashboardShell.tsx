@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -68,7 +68,9 @@ export function DashboardShell() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authedUser, setAuthedUser] = useState<{ email: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const initialSyncDoneRef = useRef<Record<string, boolean>>({});
 
   useEffect(() => {
     setMounted(true);
@@ -145,16 +147,21 @@ export function DashboardShell() {
   const clientTx = transactions.filter((t) => t.clientId === activeClient?.id);
 
   const handleSyncCalls = useCallback(async () => {
-    if (!activeClient) return;
-    await fetch("/api/calls/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clientId: activeClient.id }),
-    });
-    await loadWorkspaceData();
-  }, [activeClient, loadWorkspaceData]);
+    if (!activeClient || syncing) return;
+    setSyncing(true);
+    try {
+      await fetch("/api/calls/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientId: activeClient.id, hoursBack: 168, limit: 100 }),
+      });
+      await loadWorkspaceData();
+    } finally {
+      setSyncing(false);
+    }
+  }, [activeClient, syncing, loadWorkspaceData]);
 
-  // Fast incremental auto-sync on load, window focus, and every 10s
+  // Fast incremental auto-sync on load (72h), then 10s polls & focus use 6h/25-row window (<700ms)
   useEffect(() => {
     if (!authedUser || !activeClient?.id) return;
     let cancelled = false;
@@ -164,11 +171,17 @@ export function DashboardShell() {
       if (inFlight || cancelled) return;
       inFlight = true;
       try {
+        const isFirstForClient = !initialSyncDoneRef.current[activeClient.id];
         const res = await fetch("/api/calls/sync", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ clientId: activeClient.id }),
+          body: JSON.stringify({
+            clientId: activeClient.id,
+            hoursBack: isFirstForClient ? 72 : 6,
+            limit: isFirstForClient ? 50 : 25,
+          }),
         });
+        initialSyncDoneRef.current[activeClient.id] = true;
         if (res.ok && !cancelled) {
           const data = await res.json();
           if ((data?.synced ?? 0) > 0) {
@@ -380,13 +393,25 @@ export function DashboardShell() {
             )}
 
             {activeClient && (
-              <button
-                onClick={() => setActiveTab("billing")}
-                className="btn-silk inline-flex items-center gap-1.5 rounded-xl bg-[#F6ECEF] px-3 py-1.5 text-xs font-bold tabular-nums text-[#732F42] cursor-pointer"
-              >
-                <PhoneCall className="h-3.5 w-3.5" />
-                {formatINR(activeClient.walletBalanceInr)}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleSyncCalls}
+                  disabled={syncing}
+                  title="Sync recent calls & recordings"
+                  className="btn-silk inline-flex items-center gap-1.5 rounded-xl bg-[#F6ECEF] px-3 py-1.5 text-xs font-semibold text-[#732F42] disabled:opacity-60 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+                  {syncing ? "Syncing..." : "Sync"}
+                </button>
+                <button
+                  onClick={() => setActiveTab("billing")}
+                  className="btn-silk inline-flex items-center gap-1.5 rounded-xl bg-[#F6ECEF] px-3 py-1.5 text-xs font-bold tabular-nums text-[#732F42] cursor-pointer"
+                >
+                  <PhoneCall className="h-3.5 w-3.5" />
+                  {formatINR(activeClient.walletBalanceInr)}
+                </button>
+              </>
             )}
 
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DCFCE7] px-3 py-1 text-xs font-bold text-[#15803D]">

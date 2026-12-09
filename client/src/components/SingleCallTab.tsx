@@ -30,7 +30,8 @@ export function SingleCallTab({
   const outboundAgents = agents.filter(
     (a) => a.direction === "outbound" || a.direction === "both"
   );
-  const [agentId, setAgentId] = useState(outboundAgents[0]?.id || agents[0]?.id || "");
+  const effectiveDefaultAgentId = outboundAgents[0]?.id || agents[0]?.id || "";
+  const [agentId, setAgentId] = useState(effectiveDefaultAgentId);
   const [phoneNumber, setPhoneNumber] = useState("");
   const [leadName, setLeadName] = useState("");
   const [projectContext, setProjectContext] = useState("Rooftop Solar Subsidy & Site Survey");
@@ -40,12 +41,29 @@ export function SingleCallTab({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!agents.length) {
+      setAgentId("");
+      return;
+    }
+    if (!agentId || !agents.some((a) => a.id === agentId)) {
+      setAgentId(effectiveDefaultAgentId);
+    }
+  }, [agents, agentId, effectiveDefaultAgentId]);
+
+  useEffect(() => {
     if (prefillLead) {
       setPhoneNumber(prefillLead.phone);
       setLeadName(prefillLead.name);
     }
   }, [prefillLead]);
 
+  const selectedAgent =
+    agents.find((a) => a.id === (agentId || effectiveDefaultAgentId)) || null;
+  const lowBalanceBlocked = client.walletBalanceInr < client.ratePerMinInr;
+  const agentDisconnected = Boolean(
+    selectedAgent &&
+      (!selectedAgent.isActive || selectedAgent.connectionStatus === "Not Connected")
+  );
   const traiWindow = isWithinTraiWindowIST("09:00", "19:00");
 
   async function handleLaunchCall(e: React.FormEvent) {
@@ -188,6 +206,17 @@ export function SingleCallTab({
             <div className="flex items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] p-3 text-xs font-medium text-[#991B1B]">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {!errorMsg && (lowBalanceBlocked || agentDisconnected) && (
+            <div className="flex items-start gap-2 rounded-xl border border-[#FCD34D] bg-[#FEF3C7] p-3 text-xs font-medium text-[#92400E]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                {lowBalanceBlocked
+                  ? `Insufficient wallet balance (${formatINR(client.walletBalanceInr)}). At least 1 pulse (${formatINR(client.ratePerMinInr)}/min) is required in Wallet & Billing.`
+                  : `Selected agent "${selectedAgent?.name}" is Not Connected. Activate it in Voice Agents tab before dialing.`}
+              </span>
             </div>
           )}
 
