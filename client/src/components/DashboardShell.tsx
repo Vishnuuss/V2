@@ -154,12 +154,15 @@ export function DashboardShell() {
     await loadWorkspaceData();
   }, [activeClient, loadWorkspaceData]);
 
-  // Automatic background sync from Sarvam whenever workspace loads or tab switches (every 20s)
+  // Fast incremental auto-sync on load, window focus, and every 10s
   useEffect(() => {
     if (!authedUser || !activeClient?.id) return;
     let cancelled = false;
+    let inFlight = false;
 
     const autoSync = async () => {
+      if (inFlight || cancelled) return;
+      inFlight = true;
       try {
         const res = await fetch("/api/calls/sync", {
           method: "POST",
@@ -174,16 +177,26 @@ export function DashboardShell() {
         }
       } catch {
         // ignore transient network errors on background poll
+      } finally {
+        inFlight = false;
       }
     };
 
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") autoSync();
+    };
+
     autoSync();
-    const timer = setInterval(autoSync, 20000);
+    const timer = setInterval(autoSync, 10000);
+    window.addEventListener("focus", onVisibilityOrFocus);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      window.removeEventListener("focus", onVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
     };
-  }, [activeClient?.id, loadWorkspaceData]);
+  }, [authedUser, activeClient?.id, loadWorkspaceData]);
 
   if (!authChecked || (authedUser && loading && clients.length === 0)) {
     return (

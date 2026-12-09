@@ -101,16 +101,17 @@ export async function POST(req: NextRequest) {
 
     const { data: existingLogs } = await supabase
       .from("call_logs")
-      .select("sarvam_attempt_id, transcript_json, recording_url")
+      .select("sarvam_attempt_id, status, transcript_json, recording_url")
       .eq("client_id", clientId);
 
     const existingMap = new Map<
       string,
-      { hasTranscript: boolean; hasProxyAudio: boolean }
+      { status: string; hasTranscript: boolean; hasProxyAudio: boolean }
     >();
     for (const row of existingLogs || []) {
       if (!row.sarvam_attempt_id) continue;
       existingMap.set(row.sarvam_attempt_id, {
+        status: row.status || "",
         hasTranscript: Array.isArray(row.transcript_json) && row.transcript_json.length > 0,
         hasProxyAudio: String(row.recording_url || "").startsWith("/api/calls/audio"),
       });
@@ -131,6 +132,17 @@ export async function POST(req: NextRequest) {
         // Skip browser/email mic checks (!phone.startsWith("+")); sync ALL real +phone calls
         const phone = (item.user_contact || "").trim();
         if (!phone.startsWith("+")) {
+          continue;
+        }
+
+        // Skip calls that are already completely synced (prevents 40s Vercel loop timeouts)
+        const prevState = existingMap.get(item.interaction_id);
+        const alreadyComplete =
+          prevState &&
+          prevState.status !== "queued" &&
+          prevState.hasProxyAudio &&
+          (prevState.hasTranscript || Number(item.num_messages || 0) === 0);
+        if (alreadyComplete) {
           continue;
         }
 
@@ -175,7 +187,6 @@ export async function POST(req: NextRequest) {
             ? `Unanswered / missed call (${Math.round(Number(item.duration_in_seconds || 0))}s ring, no conversation)`
             : `Completed ${item.language_name || "Telugu"} call (${classified.durationSeconds}s)`);
 
-        const prevState = existingMap.get(item.interaction_id);
         const shouldFetchTranscript =
           (!prevState || !prevState.hasTranscript) &&
           (Number(item.num_messages || 0) >= 1 || classified.callStatus === "completed");
