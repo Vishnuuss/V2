@@ -18,6 +18,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Trash2,
   Users,
   Wifi,
   WifiOff,
@@ -195,8 +196,18 @@ export function OwnerAdminConsole() {
   const [checklistClient, setChecklistClient] = useState<AdminClientRow | null>(null);
   const [checklistBusy, setChecklistBusy] = useState(false);
 
-  // Agents sync state
+  // Agents sync & Add / Link Agent state
   const [syncingAgents, setSyncingAgents] = useState(false);
+  const [showAddAgent, setShowAddAgent] = useState(false);
+  const [newAgentClientId, setNewAgentClientId] = useState("");
+  const [newAgentName, setNewAgentName] = useState("");
+  const [newAgentAppId, setNewAgentAppId] = useState("");
+  const [newAgentAppVersion, setNewAgentAppVersion] = useState("2");
+  const [newAgentDid, setNewAgentDid] = useState("+91");
+  const [newAgentDirection, setNewAgentDirection] = useState<"both" | "inbound" | "outbound">("both");
+  const [newAgentLanguage, setNewAgentLanguage] = useState("te-IN");
+  const [newAgentDeployRemote, setNewAgentDeployRemote] = useState(false);
+  const [agentBusy, setAgentBusy] = useState(false);
 
   // Add Credits (Main Feature) state
   const [creditClientId, setCreditClientId] = useState("");
@@ -479,6 +490,60 @@ export function OwnerAdminConsole() {
     if (res.ok) {
       setBanner({ type: "ok", text: "Updated agent owner client." });
       await loadAll();
+    }
+  }
+
+  async function handleCreateAgent(e: React.FormEvent) {
+    e.preventDefault();
+    setAgentBusy(true);
+    setBanner(null);
+    try {
+      const targetClientId = newAgentClientId || clients[0]?.id || "";
+      const res = await fetch("/api/agents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientId: targetClientId,
+          name: newAgentName,
+          sarvamAppId: newAgentAppId,
+          sarvamAppVersion: Number(newAgentAppVersion) || 2,
+          didNumber: newAgentDid,
+          direction: newAgentDirection,
+          language: newAgentLanguage,
+          createRemoteDeployment: newAgentDeployRemote,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setShowAddAgent(false);
+        setNewAgentName("");
+        setNewAgentAppId("");
+        setNewAgentDeployRemote(false);
+        setBanner({
+          type: "ok",
+          text: `Agent "${data.agent.name}" linked successfully${
+            data.sarvamWarning ? ` (Sarvam deployment note: ${data.sarvamWarning})` : ""
+          }.`,
+        });
+        await loadAll();
+      } else {
+        setBanner({ type: "err", text: data.error || "Failed to add agent." });
+      }
+    } finally {
+      setAgentBusy(false);
+    }
+  }
+
+  async function handleDeleteAgent(agt: AdminAgentRow) {
+    const res = await fetch(`/api/agents?id=${encodeURIComponent(agt.id)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setBanner({ type: "ok", text: `Removed agent "${agt.name}".` });
+      await loadAll();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      setBanner({ type: "err", text: data.error || "Failed to remove agent." });
     }
   }
 
@@ -1105,18 +1170,130 @@ export function OwnerAdminConsole() {
                         All Voice Agents Across Clients ({agents.length})
                       </h2>
                       <p className="text-xs text-[#6E585E]">
-                        Two-way synchronized with Sarvam Voice Cloud deployments (Connected / Not Connected).
+                        One client can have multiple agents (e.g. Inbound + Outbound + Courses). Author voice prompts in Sarvam Studio, then add or sync here.
                       </p>
                     </div>
-                    <button
-                      onClick={handleSyncSarvamAgents}
-                      disabled={syncingAgents}
-                      className="btn-claret inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${syncingAgents ? "animate-spin" : ""}`} />
-                      {syncingAgents ? "Syncing..." : "Sync Sarvam Deployments"}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAddAgent((v) => !v);
+                          if (!newAgentClientId && clients[0]?.id) {
+                            setNewAgentClientId(clients[0].id);
+                          }
+                        }}
+                        className="btn-silk inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-[#732F42] cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add / Link Agent
+                      </button>
+                      <button
+                        onClick={handleSyncSarvamAgents}
+                        disabled={syncingAgents}
+                        className="btn-claret inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${syncingAgents ? "animate-spin" : ""}`} />
+                        {syncingAgents ? "Syncing..." : "Sync Sarvam Deployments"}
+                      </button>
+                    </div>
                   </div>
+
+                  {showAddAgent && (
+                    <form
+                      onSubmit={handleCreateAgent}
+                      className="grid grid-cols-1 gap-3 rounded-xl border border-[#8B3D52] bg-[#F4EFF0] p-4 sm:grid-cols-4"
+                    >
+                      <select
+                        required
+                        value={newAgentClientId || clients[0]?.id || ""}
+                        onChange={(e) => setNewAgentClientId(e.target.value)}
+                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs font-semibold"
+                      >
+                        {clients.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            Client: {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Agent Display Name (e.g. Courses Line)"
+                        value={newAgentName}
+                        onChange={(e) => setNewAgentName(e.target.value)}
+                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        required
+                        placeholder="Sarvam App ID (from Sarvam Studio)"
+                        value={newAgentAppId}
+                        onChange={(e) => setNewAgentAppId(e.target.value)}
+                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                      />
+                      <input
+                        type="text"
+                        required
+                        placeholder="+91 DID Number (e.g. +918064265529)"
+                        value={newAgentDid}
+                        onChange={(e) => setNewAgentDid(e.target.value)}
+                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        placeholder="App Version (2)"
+                        value={newAgentAppVersion}
+                        onChange={(e) => setNewAgentAppVersion(e.target.value)}
+                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                      />
+                      <select
+                        value={newAgentDirection}
+                        onChange={(e) =>
+                          setNewAgentDirection(e.target.value as "both" | "inbound" | "outbound")
+                        }
+                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                      >
+                        <option value="both">Both (Inbound + Outbound)</option>
+                        <option value="inbound">Inbound Only</option>
+                        <option value="outbound">Outbound Only</option>
+                      </select>
+                      <select
+                        value={newAgentLanguage}
+                        onChange={(e) => setNewAgentLanguage(e.target.value)}
+                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                      >
+                        <option value="te-IN">Telugu (te-IN)</option>
+                        <option value="en-IN">English India (en-IN)</option>
+                        <option value="hi-IN">Hindi (hi-IN)</option>
+                      </select>
+                      <label className="flex items-center gap-2 rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-[11px] font-medium text-[#24161A] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={newAgentDeployRemote}
+                          onChange={(e) => setNewAgentDeployRemote(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-[#8B3D52]"
+                        />
+                        Also deploy on Sarvam
+                      </label>
+                      <div className="sm:col-span-4 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowAddAgent(false)}
+                          className="btn-silk rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={agentBusy}
+                          className="btn-claret rounded-xl px-5 py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          {agentBusy ? "Linking..." : "Save & Link Agent"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   <div className="overflow-x-auto rounded-xl border border-[#E5D6DA]">
                     <table className="w-full text-left text-xs">
@@ -1173,12 +1350,22 @@ export function OwnerAdminConsole() {
                                 </span>
                               </td>
                               <td className="px-4 py-3 text-right">
-                                <button
-                                  onClick={() => handleToggleAgentConnection(agt)}
-                                  className="btn-silk rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer"
-                                >
-                                  Set {isConn ? "Not Connected" : "Connected"}
-                                </button>
+                                <div className="inline-flex items-center gap-2">
+                                  <button
+                                    onClick={() => handleToggleAgentConnection(agt)}
+                                    className="btn-silk rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    Set {isConn ? "Not Connected" : "Connected"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Remove agent link"
+                                    onClick={() => handleDeleteAgent(agt)}
+                                    className="btn-silk rounded-lg p-1.5 text-[#991B1B] cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );

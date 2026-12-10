@@ -101,3 +101,54 @@ export async function updateSarvamDeploymentStatus(params: {
   }
   return { ok: true };
 }
+
+export async function createSarvamDeployment(params: {
+  orgId: string;
+  workspaceId: string;
+  apiKey: string;
+  name: string;
+  appId: string;
+  appVersion: number;
+  didNumber: string;
+  direction: "inbound" | "outbound" | "both";
+}): Promise<{ ok: boolean; deploymentId?: string; error?: string }> {
+  const url = `${SARVAM_BASE}/app-authoring/v1/orgs/${encodeURIComponent(
+    params.orgId
+  )}/workspaces/${encodeURIComponent(params.workspaceId)}/deployments`;
+
+  const channelDirection =
+    params.direction === "inbound"
+      ? "inbound"
+      : params.direction === "outbound"
+      ? "outbound"
+      : "inbound_outbound";
+
+  const payload = {
+    name: params.name,
+    app_id: params.appId,
+    app_version: params.appVersion,
+    channel_direction: channelDirection,
+    phone_numbers: [params.didNumber],
+  };
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-API-Key": params.apiKey,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: data?.detail || data?.message || `Sarvam Create Deployment HTTP ${res.status}`,
+    };
+  }
+  return {
+    ok: true,
+    deploymentId: data?.deployment_id || data?.id || undefined,
+  };
+}
