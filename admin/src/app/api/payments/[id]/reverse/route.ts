@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { requireAdminSession, writeAuditLog } from "@/lib/admin-auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -98,21 +98,23 @@ export async function POST(
       reference_id: revUtr,
     });
 
-    await writeAuditLog({
-      adminUserId: session.admin.id,
-      adminEmail: session.admin.email,
-      action: "REVERSE_UPI_CREDITS",
-      resourceType: "payment",
-      resourceId: revRow.id,
-      details: {
-        reversed_payment_id: orig.id,
-        original_utr: orig.upi_transaction_id,
-        reversed_base_inr: Number(orig.base_amount_inr),
-        reason,
-        new_wallet_balance_inr: nextBalance,
-      },
-      ip: session.ip,
-    });
+    after(() =>
+      writeAuditLog({
+        adminUserId: session.admin.id,
+        adminEmail: session.admin.email,
+        action: "REVERSE_UPI_CREDITS",
+        resourceType: "payment",
+        resourceId: revRow.id,
+        details: {
+          reversed_payment_id: orig.id,
+          original_utr: orig.upi_transaction_id,
+          reversed_base_inr: Number(orig.base_amount_inr),
+          reason,
+          new_wallet_balance_inr: nextBalance,
+        },
+        ip: session.ip,
+      })
+    );
 
     return NextResponse.json({
       ok: true,

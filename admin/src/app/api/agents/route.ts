@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { requireAdminSession, writeAuditLog } from "@/lib/admin-auth";
 import {
   createSarvamDeployment,
@@ -173,20 +173,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    await writeAuditLog({
-      adminUserId: session.admin.id,
-      adminEmail: session.admin.email,
-      action: "CREATE_AGENT",
-      resourceType: "agent",
-      resourceId: created.id,
-      details: {
-        clientId: body.clientId,
-        clientName: client.name,
-        sarvamAppId: created.sarvam_app_id,
-        deploymentId: deploymentId || null,
-      },
-      ip: session.ip,
-    });
+    after(() =>
+      writeAuditLog({
+        adminUserId: session.admin.id,
+        adminEmail: session.admin.email,
+        action: "CREATE_AGENT",
+        resourceType: "agent",
+        resourceId: created.id,
+        details: {
+          clientId: body.clientId,
+          clientName: client.name,
+          sarvamAppId: created.sarvam_app_id,
+          deploymentId: deploymentId || null,
+        },
+        ip: session.ip,
+      })
+    );
 
     return NextResponse.json({
       ok: true,
@@ -312,15 +314,17 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: upErr.message }, { status: 500 });
     }
 
-    await writeAuditLog({
-      adminUserId: session.admin.id,
-      adminEmail: session.admin.email,
-      action: "UPDATE_AGENT_STATUS",
-      resourceType: "agent",
-      resourceId: body.id,
-      details: { ...baseUpdates, sarvamSynced },
-      ip: session.ip,
-    });
+    after(() =>
+      writeAuditLog({
+        adminUserId: session.admin.id,
+        adminEmail: session.admin.email,
+        action: "UPDATE_AGENT_STATUS",
+        resourceType: "agent",
+        resourceId: body.id,
+        details: { ...baseUpdates, sarvamSynced },
+        ip: session.ip,
+      })
+    );
 
     return NextResponse.json({ ok: true, sarvamSynced });
   } catch (err) {
@@ -348,14 +352,16 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  await writeAuditLog({
-    adminUserId: session.admin.id,
-    adminEmail: session.admin.email,
-    action: "DELETE_AGENT",
-    resourceType: "agent",
-    resourceId: id,
-    ip: session.ip,
-  });
+  after(() =>
+    writeAuditLog({
+      adminUserId: session.admin.id,
+      adminEmail: session.admin.email,
+      action: "DELETE_AGENT",
+      resourceType: "agent",
+      resourceId: id,
+      ip: session.ip,
+    })
+  );
 
   return NextResponse.json({ ok: true });
 }

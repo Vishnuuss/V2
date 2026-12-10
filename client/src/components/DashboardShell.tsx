@@ -102,6 +102,9 @@ export function DashboardShell() {
       }
       const data = await res.json();
 
+      if (data.user) {
+        setAuthedUser(data.user);
+      }
       setClients(data.clients || []);
       setAgents(data.agents || []);
       setCampaigns(data.campaigns || []);
@@ -120,16 +123,11 @@ export function DashboardShell() {
     }
   }, [selectedClientId]);
 
+  const initialMountRef = useRef(false);
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((r) => (r.ok ? r.json() : { authenticated: false }))
-      .then((data) => {
-        if (data.authenticated && data.user) {
-          setAuthedUser(data.user);
-          loadWorkspaceData();
-        }
-      })
-      .finally(() => setAuthChecked(true));
+    if (initialMountRef.current) return;
+    initialMountRef.current = true;
+    loadWorkspaceData().finally(() => setAuthChecked(true));
   }, [loadWorkspaceData]);
 
   async function handleLogout() {
@@ -154,25 +152,40 @@ export function DashboardShell() {
     if (!activeClient || syncing) return;
     setSyncing(true);
     try {
-      await fetch("/api/calls/sync", {
+      const res = await fetch("/api/calls/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ clientId: activeClient.id, hoursBack: 168, limit: 100 }),
       });
-      await loadWorkspaceData();
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.callLogs)) {
+          setCallLogs(data.callLogs);
+          if (Array.isArray(data.campaigns)) setCampaigns(data.campaigns);
+          if (typeof data.walletBalanceInr === "number") {
+            setClients((prev) =>
+              prev.map((c) =>
+                c.id === activeClient.id ? { ...c, walletBalanceInr: data.walletBalanceInr } : c
+              )
+            );
+          }
+          return;
+        }
+      }
+      await loadWorkspaceData(activeClient.id);
     } finally {
       setSyncing(false);
     }
   }, [activeClient, syncing, loadWorkspaceData]);
 
-  // Fast incremental auto-sync on load (72h), then 10s polls & focus use 6h/25-row window (<700ms)
+  // Fast incremental auto-sync: 4s foreground poll with direct state patch (no extra /api/workspace round-trip)
   useEffect(() => {
     if (!authedUser || !activeClient?.id) return;
     let cancelled = false;
     let inFlight = false;
 
     const autoSync = async () => {
-      if (inFlight || cancelled) return;
+      if (inFlight || cancelled || document.visibilityState === "hidden") return;
       inFlight = true;
       try {
         const isFirstForClient = !initialSyncDoneRef.current[activeClient.id];
@@ -189,7 +202,21 @@ export function DashboardShell() {
         if (res.ok && !cancelled) {
           const data = await res.json();
           if ((data?.synced ?? 0) > 0) {
-            await loadWorkspaceData(activeClient.id);
+            if (Array.isArray(data.callLogs)) {
+              setCallLogs(data.callLogs);
+              if (Array.isArray(data.campaigns)) setCampaigns(data.campaigns);
+              if (typeof data.walletBalanceInr === "number") {
+                setClients((prev) =>
+                  prev.map((c) =>
+                    c.id === activeClient.id
+                      ? { ...c, walletBalanceInr: data.walletBalanceInr }
+                      : c
+                  )
+                );
+              }
+            } else {
+              await loadWorkspaceData(activeClient.id);
+            }
           }
         }
       } catch {
@@ -204,7 +231,7 @@ export function DashboardShell() {
     };
 
     autoSync();
-    const timer = setInterval(autoSync, 10000);
+    const timer = setInterval(autoSync, 4000);
     window.addEventListener("focus", onVisibilityOrFocus);
     document.addEventListener("visibilitychange", onVisibilityOrFocus);
     return () => {

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { hashPassword, requireAdminSession, writeAuditLog } from "@/lib/admin-auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -201,19 +201,21 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    await writeAuditLog({
-      adminUserId: session.admin.id,
-      adminEmail: session.admin.email,
-      action: "CREATE_CLIENT",
-      resourceType: "client",
-      resourceId: data.id,
-      details: {
-        name: data.name,
-        ratePerMinInr: data.rate_per_min_inr,
-        portalLoginCreated,
-      },
-      ip: session.ip,
-    });
+    after(() =>
+      writeAuditLog({
+        adminUserId: session.admin.id,
+        adminEmail: session.admin.email,
+        action: "CREATE_CLIENT",
+        resourceType: "client",
+        resourceId: data.id,
+        details: {
+          name: data.name,
+          ratePerMinInr: data.rate_per_min_inr,
+          portalLoginCreated,
+        },
+        ip: session.ip,
+      })
+    );
 
     return NextResponse.json({
       ok: true,
@@ -293,15 +295,17 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    await writeAuditLog({
-      adminUserId: session.admin.id,
-      adminEmail: session.admin.email,
-      action: body.status ? "TOGGLE_CLIENT_STATUS" : "UPDATE_CLIENT",
-      resourceType: "client",
-      resourceId: body.id,
-      details: extUpdates,
-      ip: session.ip,
-    });
+    after(() =>
+      writeAuditLog({
+        adminUserId: session.admin.id,
+        adminEmail: session.admin.email,
+        action: body.status ? "TOGGLE_CLIENT_STATUS" : "UPDATE_CLIENT",
+        resourceType: "client",
+        resourceId: body.id,
+        details: extUpdates,
+        ip: session.ip,
+      })
+    );
 
     return NextResponse.json({ ok: true, client: data });
   } catch (err) {
@@ -344,14 +348,16 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  await writeAuditLog({
-    adminUserId: session.admin.id,
-    adminEmail: session.admin.email,
-    action: "DELETE_EMPTY_CLIENT",
-    resourceType: "client",
-    resourceId: id,
-    ip: session.ip,
-  });
+  after(() =>
+    writeAuditLog({
+      adminUserId: session.admin.id,
+      adminEmail: session.admin.email,
+      action: "DELETE_EMPTY_CLIENT",
+      resourceType: "client",
+      resourceId: id,
+      ip: session.ip,
+    })
+  );
 
   return NextResponse.json({ ok: true });
 }

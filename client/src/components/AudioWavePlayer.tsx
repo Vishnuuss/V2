@@ -23,11 +23,13 @@ export function AudioWavePlayer({ src, durationHintSeconds = 0 }: AudioWavePlaye
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(durationHintSeconds);
   const [rate, setRate] = useState<1 | 1.25 | 1.5>(1);
+  const [audioError, setAudioError] = useState<string | null>(null);
 
   useEffect(() => {
     setPlaying(false);
     setCurrentTime(0);
     setDuration(durationHintSeconds);
+    setAudioError(null);
     pendingSeekRef.current = null;
   }, [src, durationHintSeconds]);
 
@@ -109,6 +111,8 @@ export function AudioWavePlayer({ src, durationHintSeconds = 0 }: AudioWavePlaye
           const d = e.currentTarget.duration;
           if (Number.isFinite(d) && d > 0) setDuration(d);
         }}
+        onCanPlay={() => setAudioError(null)}
+        onError={() => setAudioError("Could not load audio stream for this call.")}
         onEnded={() => setPlaying(false)}
       />
 
@@ -222,6 +226,9 @@ export function AudioWavePlayer({ src, durationHintSeconds = 0 }: AudioWavePlaye
           aria-label="Seek audio position"
           className="w-full h-1.5 accent-[#8B3D52] cursor-pointer"
         />
+        {audioError && (
+          <p className="text-[11px] font-semibold text-[#991B1B]">{audioError}</p>
+        )}
       </div>
     </div>
   );

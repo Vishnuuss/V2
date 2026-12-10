@@ -115,14 +115,20 @@ export async function GET(req: NextRequest) {
 
     const total = entry.bytes.length;
     const rangeHeader = req.headers.get("range");
+    const MAX_CHUNK_BYTES = 1536 * 1024; // 1.5 MB keeps every Vercel 206 chunk well under 4.5 MB limit
 
     if (rangeHeader && rangeHeader.startsWith("bytes=")) {
       const [rawStart, rawEnd] = rangeHeader.replace("bytes=", "").split("-");
       let start = rawStart ? Number.parseInt(rawStart, 10) : 0;
-      let end = rawEnd ? Number.parseInt(rawEnd, 10) : total - 1;
+      let end = rawEnd
+        ? Number.parseInt(rawEnd, 10)
+        : Math.min(total - 1, start + MAX_CHUNK_BYTES - 1);
 
       if (Number.isNaN(start) || start < 0) start = 0;
       if (Number.isNaN(end) || end >= total) end = total - 1;
+      if (end - start + 1 > MAX_CHUNK_BYTES) {
+        end = Math.min(total - 1, start + MAX_CHUNK_BYTES - 1);
+      }
 
       if (start > end || start >= total) {
         return new NextResponse(null, {
@@ -144,7 +150,20 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    return new NextResponse(new Uint8Array(entry.bytes), {
+    // Stream non-Range GETs cleanly in 64 KB chunks
+    const stream = new ReadableStream({
+      start(controller) {
+        const CHUNK = 64 * 1024;
+        for (let offset = 0; offset < entry.bytes.length; offset += CHUNK) {
+          controller.enqueue(
+            new Uint8Array(entry.bytes.subarray(offset, Math.min(entry.bytes.length, offset + CHUNK)))
+          );
+        }
+        controller.close();
+      },
+    });
+
+    return new NextResponse(stream, {
       status: 200,
       headers: {
         "Content-Type": entry.contentType,

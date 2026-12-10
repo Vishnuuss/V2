@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { requireAdminSession, writeAuditLog } from "@/lib/admin-auth";
 import { fetchSarvamDeployments } from "@/lib/sarvam";
 import { getSupabaseAdmin } from "@/lib/supabase";
@@ -151,14 +151,16 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    await writeAuditLog({
-      adminUserId: session.admin.id,
-      adminEmail: session.admin.email,
-      action: "SYNC_SARVAM_AGENTS",
-      resourceType: "agent",
-      details: { synced, remoteCount: remoteTotal, workspacesScanned: targets.size },
-      ip: session.ip,
-    });
+    after(() =>
+      writeAuditLog({
+        adminUserId: session.admin.id,
+        adminEmail: session.admin.email,
+        action: "SYNC_SARVAM_AGENTS",
+        resourceType: "agent",
+        details: { synced, remoteCount: remoteTotal, workspacesScanned: targets.size },
+        ip: session.ip,
+      })
+    );
 
     return NextResponse.json({ ok: true, synced, remoteCount: remoteTotal });
   } catch (err) {

@@ -27,14 +27,82 @@ export async function GET(req: NextRequest) {
     session,
     req.nextUrl.searchParams.get("clientId")
   );
-  const supabase = getSupabaseAdmin();
+    const supabase = getSupabaseAdmin();
 
   if (supabase) {
+    const knownId = !session.isMasterOwner && session.clientId ? session.clientId : requestedClientId;
+    const CLIENT_COLS =
+      "id, name, slug, industry, primary_language, plan_tier, rate_per_min_inr, monthly_retainer_inr, wallet_balance_inr, low_balance_threshold_inr, status, created_at";
+
+    // Fast single-roundtrip path when active clientId is already known
+    if (knownId) {
+      const [cliRes, agtRes, cmpRes, logRes, txnRes, payRes, reqRes] = await Promise.all([
+        session.isMasterOwner
+          ? supabase.from("clients").select(CLIENT_COLS).neq("status", "suspended").order("created_at", { ascending: true })
+          : supabase.from("clients").select(CLIENT_COLS).eq("id", knownId).neq("status", "suspended"),
+        supabase.from("agents").select("*").eq("client_id", knownId).order("created_at", { ascending: true }),
+        supabase.from("campaigns").select("*").eq("client_id", knownId).order("created_at", { ascending: false }),
+        supabase.from("call_logs").select("*").eq("client_id", knownId).order("started_at", { ascending: false }).limit(120),
+        supabase.from("wallet_transactions").select("*").eq("client_id", knownId).order("created_at", { ascending: false }).limit(60),
+        supabase.from("payments").select("*").eq("client_id", knownId).order("created_at", { ascending: false }).limit(30),
+        supabase.from("payment_requests").select("*").eq("client_id", knownId).order("created_at", { ascending: false }).limit(20),
+      ]);
+
+      if (cliRes.error) {
+        return NextResponse.json({ error: cliRes.error.message }, { status: 500 });
+      }
+      const clientRows = cliRes.data || [];
+      const activeRow = clientRows.find((c) => c.id === knownId) || clientRows[0] || null;
+      if (!activeRow) {
+        return NextResponse.json({
+          mode: "live",
+          user: { email: session.email, clientId: session.clientId ?? null, isMasterOwner: Boolean(session.isMasterOwner) },
+          client: null,
+          clients: [],
+          agents: [],
+          campaigns: [],
+          callLogs: [],
+          transactions: [],
+          payments: [],
+          paymentRequests: [],
+        });
+      }
+
+      const sanitizeClientFast = (row: typeof activeRow) => ({
+        ...mapClientRow({ ...row, estimated_cogs_per_min_inr: 0 }),
+        estimatedCogsPerMinInr: 0,
+        sarvamOrgId: "",
+        sarvamWorkspaceId: "",
+      });
+
+      return NextResponse.json({
+        mode: "live",
+        user: { email: session.email, clientId: session.clientId ?? null, isMasterOwner: Boolean(session.isMasterOwner) },
+        client: sanitizeClientFast(activeRow),
+        clients: clientRows.map(sanitizeClientFast),
+        agents: (agtRes.data || []).map(mapAgentRow),
+        campaigns: (cmpRes.data || []).map(mapCampaignRow),
+        callLogs: (logRes.data || []).map((row) => ({ ...mapCallLogRow(row), cogsInr: 0 })),
+        transactions: (txnRes.data || []).map(mapTransactionRow),
+        payments: payRes.error ? [] : (payRes.data || []).map(mapPaymentRow),
+        paymentRequests: reqRes.error
+          ? []
+          : (reqRes.data || []).map((r) => ({
+              id: r.id,
+              clientId: r.client_id,
+              creditsRequestedInr: Number(r.credits_requested_inr ?? 0),
+              gstAmountInr: Number(r.gst_amount_inr ?? 0),
+              totalPaidInr: Number(r.total_paid_inr ?? 0),
+              upiTransactionId: r.upi_transaction_id,
+              status: r.status,
+              createdAt: r.created_at,
+            })),
+      });
+    }
+
     let clientQuery = supabase
       .from("clients")
-      .select(
-        "id, name, slug, industry, primary_language, plan_tier, rate_per_min_inr, monthly_retainer_inr, wallet_balance_inr, low_balance_threshold_inr, status, created_at"
-      )
+      .select(CLIENT_COLS)
       .neq("status", "suspended")
       .order("created_at", { ascending: true });
 
@@ -56,6 +124,7 @@ export async function GET(req: NextRequest) {
     if (!activeRow) {
       return NextResponse.json({
         mode: "live",
+        user: { email: session.email, clientId: session.clientId ?? null, isMasterOwner: Boolean(session.isMasterOwner) },
         client: null,
         clients: [],
         agents: [],
@@ -83,25 +152,25 @@ export async function GET(req: NextRequest) {
         .select("*")
         .eq("client_id", activeId)
         .order("started_at", { ascending: false })
-        .limit(300),
+        .limit(120),
       supabase
         .from("wallet_transactions")
         .select("*")
         .eq("client_id", activeId)
         .order("created_at", { ascending: false })
-        .limit(100),
+        .limit(60),
       supabase
         .from("payments")
         .select("*")
         .eq("client_id", activeId)
         .order("created_at", { ascending: false })
-        .limit(50),
+        .limit(30),
       supabase
         .from("payment_requests")
         .select("*")
         .eq("client_id", activeId)
         .order("created_at", { ascending: false })
-        .limit(30),
+        .limit(20),
     ]);
 
     const sanitizeClient = (row: typeof activeRow) => ({
@@ -131,6 +200,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       mode: "live",
+      user: { email: session.email, clientId: session.clientId ?? null, isMasterOwner: Boolean(session.isMasterOwner) },
       client: sanitizeClient(activeRow),
       clients: sanitizedList,
       agents: (agtRes.data || []).map(mapAgentRow),

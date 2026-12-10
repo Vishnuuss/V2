@@ -228,42 +228,28 @@ export function OwnerAdminConsole() {
   // Payments subview toggle
   const [ledgerView, setLedgerView] = useState<"payments" | "audit">("payments");
 
-  const loadAll = useCallback(async () => {
-    const [ovRes, clRes, agRes, pyRes, auRes] = await Promise.all([
-      fetch("/api/overview"),
-      fetch("/api/clients"),
-      fetch("/api/agents"),
-      fetch("/api/payments"),
-      fetch("/api/audit-logs"),
-    ]);
-
-    if (ovRes.status === 401 || clRes.status === 401) {
-      setAdmin(null);
-      return;
+  const applyBootstrapPayload = useCallback((data: {
+    admin?: AdminUser;
+    overview?: OverviewMetrics | null;
+    clients?: AdminClientRow[];
+    agents?: AdminAgentRow[];
+    payments?: AdminPaymentRow[];
+    requests?: AdminPaymentRequestRow[];
+    logs?: AuditLogRow[];
+    migrationWarning?: string | null;
+  }) => {
+    const nextClients: AdminClientRow[] = data.clients || [];
+    const loadedRequests: AdminPaymentRequestRow[] = data.requests || [];
+    if (data.admin) {
+      setAdmin(data.admin);
     }
-
-    const [ovData, clData, agData, pyData, auData] = await Promise.all([
-      ovRes.json(),
-      clRes.json(),
-      agRes.json(),
-      pyRes.json(),
-      auRes.json(),
-    ]);
-
-    const loadedRequests: AdminPaymentRequestRow[] = pyData.requests || [];
-    setOverview(ovData.overview || null);
-    setClients(clData.clients || []);
-    setAgents(agData.agents || []);
-    setPayments(pyData.payments || []);
+    setOverview(data.overview || null);
+    setClients(nextClients);
+    setAgents(data.agents || []);
+    setPayments(data.payments || []);
     setPaymentRequests(loadedRequests);
-    setAuditLogs(auData.logs || []);
-    setMigrationWarning(
-      pyData.migrationRequired
-        ? pyData.error
-        : clData.migrationRequired
-        ? clData.migrationMessage
-        : null
-    );
+    setAuditLogs(data.logs || []);
+    setMigrationWarning(data.migrationWarning || null);
 
     const firstPending = loadedRequests.find((r) => r.status === "pending");
     if (firstPending) {
@@ -273,9 +259,9 @@ export function OwnerAdminConsole() {
       setSelectedRequestId(firstPending.id);
     } else {
       setCreditClientId((prev) =>
-        prev && (clData.clients || []).some((c: AdminClientRow) => c.id === prev)
+        prev && nextClients.some((c) => c.id === prev)
           ? prev
-          : clData.clients?.[0]?.id || ""
+          : nextClients[0]?.id || ""
       );
       setCreditUtr("");
       setCreditAmountInput("");
@@ -283,17 +269,32 @@ export function OwnerAdminConsole() {
     }
   }, []);
 
+  const loadAll = useCallback(async () => {
+    const res = await fetch("/api/bootstrap");
+    if (res.status === 401) {
+      setAdmin(null);
+      return;
+    }
+    if (!res.ok) return;
+    const data = await res.json();
+    applyBootstrapPayload(data);
+  }, [applyBootstrapPayload]);
+
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((r) => (r.ok ? r.json() : { authenticated: false }))
-      .then((data) => {
-        if (data.authenticated && data.admin) {
-          setAdmin(data.admin);
-          loadAll();
+    fetch("/api/bootstrap")
+      .then(async (r) => {
+        if (r.status === 401) {
+          setAdmin(null);
+          return;
+        }
+        if (!r.ok) return;
+        const data = await r.json();
+        if (data.admin) {
+          applyBootstrapPayload(data);
         }
       })
       .finally(() => setAuthChecked(true));
-  }, [loadAll]);
+  }, [applyBootstrapPayload]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -327,6 +328,39 @@ export function OwnerAdminConsole() {
       });
       const data = await res.json();
       if (res.ok) {
+        if (data.client) {
+          const created: AdminClientRow = {
+            id: data.client.id,
+            name: data.client.name,
+            industry: data.client.industry || newClientIndustry || "General",
+            ratePerMinInr: Number(data.client.rate_per_min_inr ?? newClientRate) || 6,
+            walletBalanceInr: Number(data.client.wallet_balance_inr ?? 0),
+            status: (data.client.status as "active" | "suspended") || "active",
+            agentCount: 0,
+            usageInr: 0,
+            sarvamWorkspaceId: data.client.sarvam_workspace_id || newClientWorkspaceId.trim() || "",
+            setupFeeInr: Number(data.client.setup_fee_inr ?? newClientSetupFee) || 20000,
+            portalLogins: data.portalLoginCreated && newClientPortalEmail.trim()
+              ? [{
+                  id: `temp-${Date.now()}`,
+                  email: newClientPortalEmail.trim().toLowerCase(),
+                  role: "client",
+                  isActive: true,
+                }]
+              : [],
+            createdAt: data.client.created_at || new Date().toISOString(),
+          };
+          setClients((prev) => [...prev, created]);
+          setOverview((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  totalClients: prev.totalClients + 1,
+                  activeClients: prev.activeClients + 1,
+                }
+              : prev
+          );
+        }
         setShowAddClient(false);
         setNewClientName("");
         setNewClientIndustry("");
@@ -341,7 +375,7 @@ export function OwnerAdminConsole() {
             ? `Client "${data.client.name}" created (portal note: ${data.portalWarning}).`
             : `Client "${data.client.name}" created with 0 data.`,
         });
-        await loadAll();
+        void loadAll();
       } else {
         setBanner({ type: "err", text: data.error || "Failed to add client." });
       }
@@ -365,10 +399,33 @@ export function OwnerAdminConsole() {
       }),
     });
     const data = await res.json();
+    const targetId = editingClient.id;
+    const savedName = editClientName;
+    const savedIndustry = editClientIndustry;
+    const savedRate = Number(editClientRate) || 6;
+    const savedWs = editClientWorkspaceId;
     if (res.ok) {
+      setClients((prev) =>
+        prev.map((c) =>
+          c.id === targetId
+            ? {
+                ...c,
+                name: savedName,
+                industry: savedIndustry,
+                ratePerMinInr: savedRate,
+                sarvamWorkspaceId: savedWs,
+              }
+            : c
+        )
+      );
+      setAgents((prev) =>
+        prev.map((a) =>
+          a.clientId === targetId ? { ...a, ownerClientName: savedName } : a
+        )
+      );
       setEditingClient(null);
-      setBanner({ type: "ok", text: `Updated client "${editClientName}".` });
-      await loadAll();
+      setBanner({ type: "ok", text: `Updated client "${savedName}".` });
+      void loadAll();
     } else {
       setBanner({ type: "err", text: data.error || "Update failed." });
     }
@@ -407,17 +464,30 @@ export function OwnerAdminConsole() {
   }
 
   async function handleTogglePortalLoginActive(login: ClientPortalLoginRow) {
+    const nextActive = !login.isActive;
+    const prevClients = clients;
+    setClients((prev) =>
+      prev.map((c) => ({
+        ...c,
+        portalLogins: c.portalLogins?.map((l) =>
+          l.id === login.id ? { ...l, isActive: nextActive } : l
+        ),
+      }))
+    );
+    setBanner({
+      type: "ok",
+      text: `${login.email} ${nextActive ? "enabled" : "disabled"}.`,
+    });
     const res = await fetch("/api/client-logins", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: login.id, isActive: !login.isActive }),
+      body: JSON.stringify({ id: login.id, isActive: nextActive }),
     });
     if (res.ok) {
-      setBanner({
-        type: "ok",
-        text: `${login.email} ${!login.isActive ? "enabled" : "disabled"}.`,
-      });
-      await loadAll();
+      void loadAll();
+    } else {
+      setClients(prevClients);
+      setBanner({ type: "err", text: `Failed to update ${login.email}.` });
     }
   }
 
@@ -456,29 +526,51 @@ export function OwnerAdminConsole() {
 
   async function handleToggleClientStatus(c: AdminClientRow) {
     const nextStatus = c.status === "active" ? "suspended" : "active";
+    const prevClients = clients;
+    setClients((prev) =>
+      prev.map((row) => (row.id === c.id ? { ...row, status: nextStatus } : row))
+    );
+    setBanner({
+      type: "ok",
+      text: `${c.name} marked ${nextStatus === "active" ? "Active" : "Disabled"}.`,
+    });
     const res = await fetch("/api/clients", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: c.id, status: nextStatus }),
     });
     if (res.ok) {
-      setBanner({
-        type: "ok",
-        text: `${c.name} marked ${nextStatus === "active" ? "Active" : "Disabled"}.`,
-      });
-      await loadAll();
+      void loadAll();
+    } else {
+      setClients(prevClients);
+      setBanner({ type: "err", text: `Failed to update status for ${c.name}.` });
     }
   }
 
   async function handleDeleteEmptyClient(c: AdminClientRow) {
+    const prevClients = clients;
+    setClients((prev) => prev.filter((row) => row.id !== c.id));
+    setOverview((prev) =>
+      prev
+        ? {
+            ...prev,
+            totalClients: Math.max(0, prev.totalClients - 1),
+            activeClients:
+              c.status === "active"
+                ? Math.max(0, prev.activeClients - 1)
+                : prev.activeClients,
+          }
+        : prev
+    );
     const res = await fetch(`/api/clients?id=${encodeURIComponent(c.id)}`, {
       method: "DELETE",
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
       setBanner({ type: "ok", text: `Removed empty duplicate client "${c.name}".` });
-      await loadAll();
+      void loadAll();
     } else {
+      setClients(prevClients);
       setBanner({ type: "err", text: data.error || "Could not remove client." });
     }
   }
@@ -486,32 +578,52 @@ export function OwnerAdminConsole() {
   async function handleToggleAgentConnection(agent: AdminAgentRow) {
     const nextStatus =
       agent.connectionStatus === "Connected" ? "Not Connected" : "Connected";
+    const prevAgents = agents;
+    setAgents((prev) =>
+      prev.map((a) =>
+        a.id === agent.id ? { ...a, connectionStatus: nextStatus } : a
+      )
+    );
     const res = await fetch("/api/agents", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: agent.id, connectionStatus: nextStatus }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
       setBanner({
         type: "ok",
         text: `${agent.name} set to ${nextStatus}${data.sarvamSynced ? " (synced two-way with Sarvam)" : ""}.`,
       });
-      await loadAll();
+      void loadAll();
     } else {
+      setAgents(prevAgents);
       setBanner({ type: "err", text: data.error || "Agent status update failed." });
     }
   }
 
   async function handleReassignAgentOwner(agentId: string, nextClientId: string) {
+    const prevAgents = agents;
+    const nextClientName =
+      clients.find((c) => c.id === nextClientId)?.name || "Unassigned";
+    setAgents((prev) =>
+      prev.map((a) =>
+        a.id === agentId
+          ? { ...a, clientId: nextClientId, ownerClientName: nextClientName }
+          : a
+      )
+    );
+    setBanner({ type: "ok", text: `Updated agent owner to ${nextClientName}.` });
     const res = await fetch("/api/agents", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: agentId, clientId: nextClientId }),
     });
     if (res.ok) {
-      setBanner({ type: "ok", text: "Updated agent owner client." });
-      await loadAll();
+      void loadAll();
+    } else {
+      setAgents(prevAgents);
+      setBanner({ type: "err", text: "Failed to reassign agent owner." });
     }
   }
 
@@ -537,6 +649,44 @@ export function OwnerAdminConsole() {
       });
       const data = await res.json();
       if (res.ok) {
+        if (data.agent) {
+          const ownerName =
+            clients.find((c) => c.id === targetClientId)?.name || "Unassigned";
+          const createdAgent: AdminAgentRow = {
+            id: data.agent.id,
+            clientId: data.agent.client_id || targetClientId,
+            ownerClientName: ownerName,
+            name: data.agent.name,
+            didNumber: data.agent.did_number || newAgentDid,
+            sarvamAppId: data.agent.sarvam_app_id || newAgentAppId,
+            sarvamAppVersion: Number(data.agent.sarvam_app_version ?? newAgentAppVersion) || 2,
+            connectionStatus:
+              data.agent.connection_status === "Not Connected" || data.agent.is_active === false
+                ? "Not Connected"
+                : "Connected",
+            lastSyncedAt: data.agent.last_synced_at || new Date().toISOString(),
+          };
+          setAgents((prev) => [...prev, createdAgent]);
+          setClients((prev) =>
+            prev.map((c) =>
+              c.id === createdAgent.clientId
+                ? { ...c, agentCount: c.agentCount + 1 }
+                : c
+            )
+          );
+          setOverview((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  totalAgents: prev.totalAgents + 1,
+                  connectedAgents:
+                    createdAgent.connectionStatus === "Connected"
+                      ? prev.connectedAgents + 1
+                      : prev.connectedAgents,
+                }
+              : prev
+          );
+        }
         setShowAddAgent(false);
         setNewAgentName("");
         setNewAgentAppId("");
@@ -547,7 +697,7 @@ export function OwnerAdminConsole() {
             data.sarvamWarning ? ` (Sarvam deployment note: ${data.sarvamWarning})` : ""
           }.`,
         });
-        await loadAll();
+        void loadAll();
       } else {
         setBanner({ type: "err", text: data.error || "Failed to add agent." });
       }
@@ -557,13 +707,35 @@ export function OwnerAdminConsole() {
   }
 
   async function handleDeleteAgent(agt: AdminAgentRow) {
+    const prevAgents = agents;
+    setAgents((prev) => prev.filter((a) => a.id !== agt.id));
+    setClients((prev) =>
+      prev.map((c) =>
+        c.id === agt.clientId
+          ? { ...c, agentCount: Math.max(0, c.agentCount - 1) }
+          : c
+      )
+    );
+    setOverview((prev) =>
+      prev
+        ? {
+            ...prev,
+            totalAgents: Math.max(0, prev.totalAgents - 1),
+            connectedAgents:
+              agt.connectionStatus === "Connected"
+                ? Math.max(0, prev.connectedAgents - 1)
+                : prev.connectedAgents,
+          }
+        : prev
+    );
+    setBanner({ type: "ok", text: `Removed agent "${agt.name}".` });
     const res = await fetch(`/api/agents?id=${encodeURIComponent(agt.id)}`, {
       method: "DELETE",
     });
     if (res.ok) {
-      setBanner({ type: "ok", text: `Removed agent "${agt.name}".` });
-      await loadAll();
+      void loadAll();
     } else {
+      setAgents(prevAgents);
       const data = await res.json().catch(() => ({}));
       setBanner({ type: "err", text: data.error || "Failed to remove agent." });
     }

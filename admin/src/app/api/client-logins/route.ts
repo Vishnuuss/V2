@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { hashPassword, requireAdminSession, writeAuditLog } from "@/lib/admin-auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -46,15 +46,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    await writeAuditLog({
-      adminUserId: session.admin.id,
-      adminEmail: session.admin.email,
-      action: "UPSERT_CLIENT_PORTAL_LOGIN",
-      resourceType: "client_login",
-      resourceId: data.id,
-      details: { clientId, email: cleanEmail, role },
-      ip: session.ip,
-    });
+    after(() =>
+      writeAuditLog({
+        adminUserId: session.admin.id,
+        adminEmail: session.admin.email,
+        action: "UPSERT_CLIENT_PORTAL_LOGIN",
+        resourceType: "client_login",
+        resourceId: data.id,
+        details: { clientId, email: cleanEmail, role },
+        ip: session.ip,
+      })
+    );
 
     return NextResponse.json({ ok: true, login: data });
   } catch (err) {
@@ -89,15 +91,17 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    await writeAuditLog({
-      adminUserId: session.admin.id,
-      adminEmail: session.admin.email,
-      action: "TOGGLE_CLIENT_LOGIN",
-      resourceType: "client_login",
-      resourceId: id,
-      details: { isActive: Boolean(isActive), email: data.email },
-      ip: session.ip,
-    });
+    after(() =>
+      writeAuditLog({
+        adminUserId: session.admin.id,
+        adminEmail: session.admin.email,
+        action: "TOGGLE_CLIENT_LOGIN",
+        resourceType: "client_login",
+        resourceId: id,
+        details: { isActive: Boolean(isActive), email: data.email },
+        ip: session.ip,
+      })
+    );
 
     return NextResponse.json({ ok: true, login: data });
   } catch (err) {

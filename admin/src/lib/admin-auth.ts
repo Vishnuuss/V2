@@ -172,8 +172,27 @@ export async function createAdminSession(params: {
   return { rawToken, expiresAt };
 }
 
+const gAuth = globalThis as unknown as {
+  __adminSessionCache?: Map<
+    string,
+    { session: VerifiedAdminSession; cachedAt: number }
+  >;
+};
+
+const SESSION_CACHE_TTL_MS = 20_000;
+
+export function evictAdminSessionCache(rawToken: string | undefined) {
+  if (!rawToken || !gAuth.__adminSessionCache) return;
+  try {
+    gAuth.__adminSessionCache.delete(hashSessionToken(rawToken));
+  } catch {
+    // ignore missing secret during boot
+  }
+}
+
 /**
  * Mandatory server-side auth gate called on every owner admin API route.
+ * Uses a single PostgREST join query + 20s warm cache (evicted on logout).
  */
 export async function requireAdminSession(
   req: NextRequest
@@ -188,32 +207,71 @@ export async function requireAdminSession(
     return null;
   }
 
-  const supabase = getSupabaseAdmin();
-  const nowIso = new Date().toISOString();
+  if (!gAuth.__adminSessionCache) gAuth.__adminSessionCache = new Map();
+  const cached = gAuth.__adminSessionCache.get(tokenHash);
+  const nowMs = Date.now();
+  if (
+    cached &&
+    nowMs - cached.cachedAt < SESSION_CACHE_TTL_MS &&
+    new Date(cached.session.expiresAt).getTime() > nowMs
+  ) {
+    return { ...cached.session, ip: getClientIp(req) };
+  }
 
-  const { data: sessionRow, error } = await supabase
+  const supabase = getSupabaseAdmin();
+  const nowIso = new Date(nowMs).toISOString();
+
+  // Single DB roundtrip using FK join
+  const { data: joinedRow, error } = await supabase
     .from("admin_sessions")
-    .select("id, admin_user_id, expires_at, revoked_at")
+    .select("id, admin_user_id, expires_at, revoked_at, admin_users!inner(id, email, name, is_active)")
     .eq("token_hash", tokenHash)
     .is("revoked_at", null)
     .gt("expires_at", nowIso)
+    .eq("admin_users.is_active", true)
     .maybeSingle();
 
-  if (error || !sessionRow) return null;
+  let sessionId = joinedRow?.id;
+  let expiresAt = joinedRow?.expires_at;
+  let adminRow: AdminUserRecord | null = null;
 
-  const { data: adminRow } = await supabase
-    .from("admin_users")
-    .select("id, email, name, is_active")
-    .eq("id", sessionRow.admin_user_id)
-    .eq("is_active", true)
-    .maybeSingle();
+  if (!error && joinedRow) {
+    const u = (joinedRow as unknown as { admin_users: AdminUserRecord | AdminUserRecord[] })
+      .admin_users;
+    adminRow = Array.isArray(u) ? u[0] : u;
+  } else if (error) {
+    // Safe fallback if PostgREST relation cache differs
+    const { data: sessionRow } = await supabase
+      .from("admin_sessions")
+      .select("id, admin_user_id, expires_at, revoked_at")
+      .eq("token_hash", tokenHash)
+      .is("revoked_at", null)
+      .gt("expires_at", nowIso)
+      .maybeSingle();
+    if (!sessionRow) return null;
+    const { data: userRow } = await supabase
+      .from("admin_users")
+      .select("id, email, name, is_active")
+      .eq("id", sessionRow.admin_user_id)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (!userRow) return null;
+    sessionId = sessionRow.id;
+    expiresAt = sessionRow.expires_at;
+    adminRow = userRow;
+  }
 
-  if (!adminRow) return null;
+  if (!sessionId || !expiresAt || !adminRow) {
+    gAuth.__adminSessionCache.delete(tokenHash);
+    return null;
+  }
 
-  return {
+  const verified: VerifiedAdminSession = {
     admin: adminRow,
-    sessionId: sessionRow.id,
+    sessionId,
     ip: getClientIp(req),
-    expiresAt: sessionRow.expires_at,
+    expiresAt,
   };
+  gAuth.__adminSessionCache.set(tokenHash, { session: verified, cachedAt: nowMs });
+  return verified;
 }

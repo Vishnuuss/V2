@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { requireAdminSession, writeAuditLog } from "@/lib/admin-auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -49,15 +49,17 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    await writeAuditLog({
-      adminUserId: session.admin.id,
-      adminEmail: session.admin.email,
-      action: "UPDATE_ONBOARDING_SOP",
-      resourceType: "client",
-      resourceId: body.clientId,
-      details: updates,
-      ip: session.ip,
-    });
+    after(() =>
+      writeAuditLog({
+        adminUserId: session.admin.id,
+        adminEmail: session.admin.email,
+        action: "UPDATE_ONBOARDING_SOP",
+        resourceType: "client",
+        resourceId: body.clientId,
+        details: updates,
+        ip: session.ip,
+      })
+    );
 
     return NextResponse.json({ ok: true, checklist: data });
   } catch (err) {

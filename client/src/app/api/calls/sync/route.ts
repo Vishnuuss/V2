@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireClientSession, resolveAuthorizedClientId } from "@/lib/client-auth";
+import { mapCallLogRow, mapCampaignRow } from "@/lib/mappers";
 import {
   fetchSarvamInteractions,
   fetchSarvamTranscript,
@@ -94,6 +95,7 @@ export async function POST(req: NextRequest) {
       100,
       Math.max(5, Number(limit ?? (safeHoursBack <= 24 ? 25 : 100)))
     );
+    const existingLogLimit = safeHoursBack <= 24 ? 60 : 200;
 
     const [{ data: client }, { data: agents }, { data: existingLogs }] = await Promise.all([
       supabase
@@ -110,7 +112,7 @@ export async function POST(req: NextRequest) {
         .select("sarvam_attempt_id, status, recording_url, transcript_json")
         .eq("client_id", clientId)
         .order("started_at", { ascending: false })
-        .limit(200),
+        .limit(existingLogLimit),
     ]);
 
     if (!client) {
@@ -372,6 +374,38 @@ export async function POST(req: NextRequest) {
           .eq("id", cid);
       })
     );
+
+    // Return fresh callLogs, campaigns, and wallet balance inline whenever synced > 0
+    // so the Client UI updates immediately without a second /api/workspace round-trip.
+    if (synced > 0) {
+      const [logRes, cmpRes, balRes] = await Promise.all([
+        supabase
+          .from("call_logs")
+          .select("*")
+          .eq("client_id", clientId)
+          .order("started_at", { ascending: false })
+          .limit(120),
+        supabase
+          .from("campaigns")
+          .select("*")
+          .eq("client_id", clientId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("clients")
+          .select("wallet_balance_inr")
+          .eq("id", clientId)
+          .single(),
+      ]);
+
+      return NextResponse.json({
+        ok: true,
+        synced,
+        scanned,
+        callLogs: (logRes.data || []).map((row) => ({ ...mapCallLogRow(row), cogsInr: 0 })),
+        campaigns: (cmpRes.data || []).map(mapCampaignRow),
+        walletBalanceInr: balRes.data ? Number(balRes.data.wallet_balance_inr ?? 0) : undefined,
+      });
+    }
 
     return NextResponse.json({ ok: true, synced, scanned });
   } catch (err) {
