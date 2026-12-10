@@ -3,10 +3,10 @@
 Congratulations `[CLIENT NAME]` — your AISORIGIN Voice AI system is officially **LIVE**!
 
 ## Your Private Credentials (Zero Shared Data — 100% Isolated to Your Business)
-- **Client Portal Link:** `https://aisorigin-v2-client.vercel.app` *(or `https://app.aisorigin.in`)*
+- **Client Portal Link:** `https://clients.aisorigin.com`
 - **Your Login Email:** `[CLIENT PORTAL EMAIL]`
 - **Dedicated `+91` Agent Line:** `[+91XXXXXXXXXX]`
-- **Instant Lead Calling Webhook URL:** `https://aisorigin-v2-client.vercel.app/api/leads/instant`
+- **Instant Lead Calling Webhook URL:** `https://clients.aisorigin.com/api/leads/instant`
 - **Webhook Auth Header:** `x-aisorigin-key: [CLIENT_WEBHOOK_KEY]`
 
 ---

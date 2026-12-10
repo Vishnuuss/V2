@@ -48,10 +48,19 @@ export async function GET(req: NextRequest) {
 
     const supabase = getSupabaseAdmin();
     if (supabase && clientId) {
-      const [{ data: client }, { data: agent }] = await Promise.all([
+      const [{ data: client }, { data: logRow }] = await Promise.all([
         supabase.from("clients").select("*").eq("id", clientId).maybeSingle(),
-        supabase.from("agents").select("*").eq("client_id", clientId).limit(1).maybeSingle(),
+        supabase
+          .from("call_logs")
+          .select("agent_id")
+          .eq("client_id", clientId)
+          .eq("sarvam_attempt_id", interactionId)
+          .maybeSingle(),
       ]);
+
+      const { data: agent } = logRow?.agent_id
+        ? await supabase.from("agents").select("sarvam_app_id").eq("id", logRow.agent_id).maybeSingle()
+        : await supabase.from("agents").select("sarvam_app_id").eq("client_id", clientId).limit(1).maybeSingle();
 
       if (client) {
         orgId = client.sarvam_org_id || orgId;

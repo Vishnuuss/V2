@@ -45,26 +45,54 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid Sarvam-Signature" }, { status: 401 });
   }
 
-  const payload = JSON.parse(rawBody);
-  const attemptId = payload.attempt_id || payload.call_id || payload.id || `wh_${Date.now()}`;
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  const attemptId =
+    String(payload.attempt_id || payload.call_id || payload.id || `wh_${Date.now()}`);
   const direction = payload.direction === "inbound" ? "inbound" : "outbound";
   const durationSeconds = Number(payload.duration_seconds ?? payload.duration ?? 0);
 
+  // Resolve exact local UUID for agent_id safely (Sarvam sends app_id / deployment_id, not local UUID)
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  let resolvedAgentId: string | null =
+    typeof payload.agent_id === "string" && uuidRe.test(payload.agent_id)
+      ? payload.agent_id
+      : null;
+
+  if (!resolvedAgentId && clientId && (payload.app_id || payload.deployment_id)) {
+    const appOrDep = String(payload.app_id || payload.deployment_id);
+    const { data: matchedAgent } = await supabase
+      .from("agents")
+      .select("id")
+      .eq("client_id", clientId)
+      .or(`sarvam_app_id.eq.${appOrDep},sarvam_deployment_id.eq.${appOrDep}`)
+      .limit(1)
+      .maybeSingle();
+    if (matchedAgent?.id) resolvedAgentId = matchedAgent.id;
+  }
+
+  const vars = (payload.variables || payload.output_variables || {}) as Record<string, string>;
+
   const { data, error } = await supabase.rpc("process_sarvam_webhook", {
     p_client_id: clientId,
-    p_agent_id: payload.agent_id || null,
-    p_campaign_id: payload.campaign_id || null,
+    p_agent_id: resolvedAgentId,
+    p_campaign_id: typeof payload.campaign_id === "string" ? payload.campaign_id : null,
     p_attempt_id: attemptId,
     p_direction: direction,
     p_call_mode: direction === "inbound" ? "inbound" : payload.campaign_id ? "campaign" : "single",
-    p_from_number: payload.from_number || payload.agent_phone_number || "",
-    p_to_number: payload.to_number || payload.user_phone_number || "",
-    p_lead_name: payload.customer_name || payload.variables?.customer_name || "Caller",
-    p_status: payload.status || "completed",
+    p_from_number: String(payload.from_number || payload.agent_phone_number || ""),
+    p_to_number: String(payload.to_number || payload.user_phone_number || ""),
+    p_lead_name: String(payload.customer_name || vars.customer_name || "Caller"),
+    p_status: String(payload.status || "completed"),
     p_duration_seconds: durationSeconds,
-    p_disposition: payload.disposition || payload.output_variables?.disposition || "unknown",
-    p_summary: payload.summary || payload.output_variables?.summary || null,
-    p_transcript_json: payload.transcript || [],
+    p_disposition: String(payload.disposition || vars.disposition || "unknown"),
+    p_summary: payload.summary || vars.summary || null,
+    p_transcript_json: Array.isArray(payload.transcript) ? payload.transcript : [],
     p_recording_url: payload.recording_url || null,
     p_raw_payload: payload,
   });

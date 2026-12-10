@@ -944,60 +944,95 @@ export function OwnerAdminConsole() {
                         onSubmit={handleCreateClient}
                         className="mt-5 grid grid-cols-1 gap-3 rounded-xl border border-[#E5D6DA] bg-[#F4EFF0] p-4 sm:grid-cols-4"
                       >
-                        <input
-                          type="text"
-                          required
-                          placeholder="Client Company Name *"
-                          value={newClientName}
-                          onChange={(e) => setNewClientName(e.target.value)}
-                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Industry (e.g. Solar / Real Estate)"
-                          value={newClientIndustry}
-                          onChange={(e) => setNewClientIndustry(e.target.value)}
-                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
-                        />
-                        <input
-                          type="number"
-                          step="0.5"
-                          placeholder="Rate ₹/min (e.g. 6)"
-                          value={newClientRate}
-                          onChange={(e) => setNewClientRate(e.target.value)}
-                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
-                        />
-                        <input
-                          type="number"
-                          step="500"
-                          placeholder="Setup Fee ₹ (20000)"
-                          value={newClientSetupFee}
-                          onChange={(e) => setNewClientSetupFee(e.target.value)}
-                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
-                        />
-                        <input
-                          type="email"
-                          placeholder="Client Portal Email (fresh login)"
-                          value={newClientPortalEmail}
-                          onChange={(e) => setNewClientPortalEmail(e.target.value)}
-                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
-                        />
-                        <input
-                          type="password"
-                          minLength={8}
-                          placeholder="Portal Password (min 8 chars)"
-                          value={newClientPortalPassword}
-                          onChange={(e) => setNewClientPortalPassword(e.target.value)}
-                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Sarvam Workspace ID (optional)"
-                          value={newClientWorkspaceId}
-                          onChange={(e) => setNewClientWorkspaceId(e.target.value)}
-                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
-                        />
-                        <div className="flex gap-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                            Client Company Name *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="e.g. Sri Lakshmi Solar"
+                            value={newClientName}
+                            onChange={(e) => setNewClientName(e.target.value)}
+                            className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                            Industry
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. Solar / Real Estate"
+                            value={newClientIndustry}
+                            onChange={(e) => setNewClientIndustry(e.target.value)}
+                            className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                            Rate per Min (₹)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            placeholder="6.00"
+                            value={newClientRate}
+                            onChange={(e) => setNewClientRate(e.target.value)}
+                            className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                            Setup Fee (₹)
+                          </label>
+                          <input
+                            type="number"
+                            step="500"
+                            placeholder="20000"
+                            value={newClientSetupFee}
+                            onChange={(e) => setNewClientSetupFee(e.target.value)}
+                            className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                            Client Portal Email (Fresh Login)
+                          </label>
+                          <input
+                            type="email"
+                            placeholder="client@company.com"
+                            value={newClientPortalEmail}
+                            onChange={(e) => setNewClientPortalEmail(e.target.value)}
+                            className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                            Portal Password (min 8 chars)
+                          </label>
+                          <input
+                            type="password"
+                            minLength={8}
+                            placeholder="••••••••"
+                            value={newClientPortalPassword}
+                            onChange={(e) => setNewClientPortalPassword(e.target.value)}
+                            className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                            Sarvam Workspace ID (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Defaults to Master Workspace"
+                            value={newClientWorkspaceId}
+                            onChange={(e) => setNewClientWorkspaceId(e.target.value)}
+                            className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                          />
+                        </div>
+                        <div className="flex items-end gap-2">
                           <button
                             type="submit"
                             disabled={creatingClient}
@@ -1021,34 +1056,54 @@ export function OwnerAdminConsole() {
                         onSubmit={handleSaveEditClient}
                         className="mt-5 grid grid-cols-1 gap-3 rounded-xl border border-[#8B3D52] bg-[#F6ECEF] p-4 sm:grid-cols-5"
                       >
-                        <input
-                          type="text"
-                          required
-                          value={editClientName}
-                          onChange={(e) => setEditClientName(e.target.value)}
-                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
-                        />
-                        <input
-                          type="text"
-                          value={editClientIndustry}
-                          onChange={(e) => setEditClientIndustry(e.target.value)}
-                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
-                        />
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={editClientRate}
-                          onChange={(e) => setEditClientRate(e.target.value)}
-                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Sarvam Workspace ID"
-                          value={editClientWorkspaceId}
-                          onChange={(e) => setEditClientWorkspaceId(e.target.value)}
-                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
-                        />
-                        <div className="flex gap-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                            Company Name
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={editClientName}
+                            onChange={(e) => setEditClientName(e.target.value)}
+                            className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                            Industry
+                          </label>
+                          <input
+                            type="text"
+                            value={editClientIndustry}
+                            onChange={(e) => setEditClientIndustry(e.target.value)}
+                            className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                            Rate per Min (₹)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            value={editClientRate}
+                            onChange={(e) => setEditClientRate(e.target.value)}
+                            className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                            Sarvam Workspace ID
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Sarvam Workspace ID"
+                            value={editClientWorkspaceId}
+                            onChange={(e) => setEditClientWorkspaceId(e.target.value)}
+                            className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                          />
+                        </div>
+                        <div className="flex items-end gap-2">
                           <button
                             type="submit"
                             className="btn-claret flex-1 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer"
@@ -1236,79 +1291,116 @@ export function OwnerAdminConsole() {
                       onSubmit={handleCreateAgent}
                       className="grid grid-cols-1 gap-3 rounded-xl border border-[#8B3D52] bg-[#F4EFF0] p-4 sm:grid-cols-4"
                     >
-                      <select
-                        required
-                        value={newAgentClientId || clients[0]?.id || ""}
-                        onChange={(e) => setNewAgentClientId(e.target.value)}
-                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs font-semibold"
-                      >
-                        {clients.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            Client: {c.name}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Agent Display Name (e.g. Courses Line)"
-                        value={newAgentName}
-                        onChange={(e) => setNewAgentName(e.target.value)}
-                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
-                      />
-                      <input
-                        type="text"
-                        required
-                        placeholder="Sarvam App ID (from Sarvam Studio)"
-                        value={newAgentAppId}
-                        onChange={(e) => setNewAgentAppId(e.target.value)}
-                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
-                      />
-                      <input
-                        type="text"
-                        required
-                        placeholder="+91 DID Number (e.g. +918064265529)"
-                        value={newAgentDid}
-                        onChange={(e) => setNewAgentDid(e.target.value)}
-                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
-                      />
-                      <input
-                        type="number"
-                        min={1}
-                        placeholder="App Version (2)"
-                        value={newAgentAppVersion}
-                        onChange={(e) => setNewAgentAppVersion(e.target.value)}
-                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
-                      />
-                      <select
-                        value={newAgentDirection}
-                        onChange={(e) =>
-                          setNewAgentDirection(e.target.value as "both" | "inbound" | "outbound")
-                        }
-                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
-                      >
-                        <option value="both">Both (Inbound + Outbound)</option>
-                        <option value="inbound">Inbound Only</option>
-                        <option value="outbound">Outbound Only</option>
-                      </select>
-                      <select
-                        value={newAgentLanguage}
-                        onChange={(e) => setNewAgentLanguage(e.target.value)}
-                        className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
-                      >
-                        <option value="te-IN">Telugu (te-IN)</option>
-                        <option value="en-IN">English India (en-IN)</option>
-                        <option value="hi-IN">Hindi (hi-IN)</option>
-                      </select>
-                      <label className="flex items-center gap-2 rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-[11px] font-medium text-[#24161A] cursor-pointer">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                          Assign to Client *
+                        </label>
+                        <select
+                          required
+                          value={newAgentClientId || clients[0]?.id || ""}
+                          onChange={(e) => setNewAgentClientId(e.target.value)}
+                          className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs font-semibold"
+                        >
+                          {clients.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                          Agent Display Name *
+                        </label>
                         <input
-                          type="checkbox"
-                          checked={newAgentDeployRemote}
-                          onChange={(e) => setNewAgentDeployRemote(e.target.checked)}
-                          className="h-3.5 w-3.5 accent-[#8B3D52]"
+                          type="text"
+                          required
+                          placeholder="e.g. Courses Outbound Line"
+                          value={newAgentName}
+                          onChange={(e) => setNewAgentName(e.target.value)}
+                          className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
                         />
-                        Also deploy on Sarvam
-                      </label>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                          Sarvam App ID *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Copy from Sarvam Studio"
+                          value={newAgentAppId}
+                          onChange={(e) => setNewAgentAppId(e.target.value)}
+                          className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                          +91 DID Number *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="+918064265529"
+                          value={newAgentDid}
+                          onChange={(e) => setNewAgentDid(e.target.value)}
+                          className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                          Sarvam App Version
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          placeholder="e.g. 2"
+                          value={newAgentAppVersion}
+                          onChange={(e) => setNewAgentAppVersion(e.target.value)}
+                          className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                          Call Direction
+                        </label>
+                        <select
+                          value={newAgentDirection}
+                          onChange={(e) =>
+                            setNewAgentDirection(e.target.value as "both" | "inbound" | "outbound")
+                          }
+                          className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                        >
+                          <option value="both">Both (Inbound + Outbound)</option>
+                          <option value="inbound">Inbound Only</option>
+                          <option value="outbound">Outbound Only</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-[#6E585E]">
+                          Primary Language
+                        </label>
+                        <select
+                          value={newAgentLanguage}
+                          onChange={(e) => setNewAgentLanguage(e.target.value)}
+                          className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                        >
+                          <option value="te-IN">Telugu (te-IN)</option>
+                          <option value="en-IN">English India (en-IN)</option>
+                          <option value="hi-IN">Hindi (hi-IN)</option>
+                        </select>
+                      </div>
+                      <div className="flex items-end">
+                        <label className="flex w-full items-center gap-2 rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-[11px] font-medium text-[#24161A] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newAgentDeployRemote}
+                            onChange={(e) => setNewAgentDeployRemote(e.target.checked)}
+                            className="h-3.5 w-3.5 accent-[#8B3D52]"
+                          />
+                          Also deploy on Sarvam
+                        </label>
+                      </div>
                       <div className="sm:col-span-4 flex justify-end gap-2">
                         <button
                           type="button"

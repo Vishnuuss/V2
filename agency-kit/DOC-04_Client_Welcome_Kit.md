@@ -11,7 +11,7 @@ Thank you for partnering with **AISORIGIN**. We have received your confirmation 
 - **Day 6–7:** Go-Live & Handover (`DOC-08`) with full dashboard access.
 
 ## Quick Rules & Support
-- **Client Portal URL:** `https://aisorigin-v2-client.vercel.app` *(or `https://app.aisorigin.in` once live)*
+- **Client Portal URL:** `https://clients.aisorigin.com`
 - **Support Contact:** WhatsApp `[YOUR SUPPORT NUMBER]` | Email `angelmist2415@gmail.com`
 - **Support Hours:** Mon–Sat, `10:00 AM – 7:00 PM IST`
 - **Wallet Recharge Policy:** Scan QR inside **Wallet & Billing** tab, pay `(Credits + 18% GST)`, and submit your 12-digit **UTR** — credits are verified and approved quickly by our billing desk.
