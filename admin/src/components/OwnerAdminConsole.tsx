@@ -177,6 +177,7 @@ export function OwnerAdminConsole() {
 
   // Add / Edit Client + Multi-Tenant Portal Login + Onboarding Modal state
   const [showAddClient, setShowAddClient] = useState(false);
+  const [creatingClient, setCreatingClient] = useState(false);
   const [newClientName, setNewClientName] = useState("");
   const [newClientIndustry, setNewClientIndustry] = useState("");
   const [newClientRate, setNewClientRate] = useState("6.00");
@@ -208,6 +209,8 @@ export function OwnerAdminConsole() {
   const [newAgentLanguage, setNewAgentLanguage] = useState("te-IN");
   const [newAgentDeployRemote, setNewAgentDeployRemote] = useState(false);
   const [agentBusy, setAgentBusy] = useState(false);
+  const [reassignAgent, setReassignAgent] = useState<AdminAgentRow | null>(null);
+  const [reassignTargetClientId, setReassignTargetClientId] = useState("");
 
   // Add Credits (Main Feature) state
   const [creditClientId, setCreditClientId] = useState("");
@@ -299,45 +302,51 @@ export function OwnerAdminConsole() {
 
   async function handleCreateClient(e: React.FormEvent) {
     e.preventDefault();
+    if (creatingClient) return;
+    setCreatingClient(true);
     setBanner(null);
-    const res = await fetch("/api/clients", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: newClientName,
-        industry: newClientIndustry || "General",
-        ratePerMinInr: Number(newClientRate) || 6,
-        setupFeeInr: Number(newClientSetupFee) || 20000,
-        ...(newClientWorkspaceId.trim()
-          ? { sarvamWorkspaceId: newClientWorkspaceId.trim() }
-          : {}),
-        ...(newClientPortalEmail.trim() && newClientPortalPassword
-          ? {
-              portalEmail: newClientPortalEmail.trim(),
-              portalPassword: newClientPortalPassword,
-            }
-          : {}),
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setShowAddClient(false);
-      setNewClientName("");
-      setNewClientIndustry("");
-      setNewClientPortalEmail("");
-      setNewClientPortalPassword("");
-      setNewClientWorkspaceId("");
-      setBanner({
-        type: "ok",
-        text: data.portalLoginCreated
-          ? `Client "${data.client.name}" + fresh portal login created.`
-          : data.portalWarning
-          ? `Client "${data.client.name}" created (portal note: ${data.portalWarning}).`
-          : `Client "${data.client.name}" created with 0 data.`,
+    try {
+      const res = await fetch("/api/clients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newClientName,
+          industry: newClientIndustry || "General",
+          ratePerMinInr: Number(newClientRate) || 6,
+          setupFeeInr: Number(newClientSetupFee) || 20000,
+          ...(newClientWorkspaceId.trim()
+            ? { sarvamWorkspaceId: newClientWorkspaceId.trim() }
+            : {}),
+          ...(newClientPortalEmail.trim() && newClientPortalPassword
+            ? {
+                portalEmail: newClientPortalEmail.trim(),
+                portalPassword: newClientPortalPassword,
+              }
+            : {}),
+        }),
       });
-      await loadAll();
-    } else {
-      setBanner({ type: "err", text: data.error || "Failed to add client." });
+      const data = await res.json();
+      if (res.ok) {
+        setShowAddClient(false);
+        setNewClientName("");
+        setNewClientIndustry("");
+        setNewClientPortalEmail("");
+        setNewClientPortalPassword("");
+        setNewClientWorkspaceId("");
+        setBanner({
+          type: "ok",
+          text: data.portalLoginCreated
+            ? `Client "${data.client.name}" + fresh portal login created.`
+            : data.portalWarning
+            ? `Client "${data.client.name}" created (portal note: ${data.portalWarning}).`
+            : `Client "${data.client.name}" created with 0 data.`,
+        });
+        await loadAll();
+      } else {
+        setBanner({ type: "err", text: data.error || "Failed to add client." });
+      }
+    } finally {
+      setCreatingClient(false);
     }
   }
 
@@ -991,9 +1000,10 @@ export function OwnerAdminConsole() {
                         <div className="flex gap-2">
                           <button
                             type="submit"
-                            className="btn-claret flex-1 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer"
+                            disabled={creatingClient}
+                            className="btn-claret flex-1 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
                           >
-                            Create Client
+                            {creatingClient ? "Creating..." : "Create Client"}
                           </button>
                           <button
                             type="button"
@@ -1318,83 +1328,127 @@ export function OwnerAdminConsole() {
                     </form>
                   )}
 
-                  <div className="overflow-x-auto rounded-xl border border-[#E5D6DA]">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[#E5D6DA] bg-[#F4EFF0] text-[#6E585E]">
-                        <tr>
-                          <th className="px-4 py-3 font-semibold">Agent</th>
-                          <th className="px-4 py-3 font-semibold">Owner Client</th>
-                          <th className="px-4 py-3 font-semibold">+91 Number</th>
-                          <th className="px-4 py-3 font-semibold">Status</th>
-                          <th className="px-4 py-3 font-semibold text-right">Two-Way Toggle</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#F4EBEE] bg-[#FAF8F8]">
-                        {agents.map((agt) => {
-                          const isConn = agt.connectionStatus === "Connected";
-                          return (
-                            <tr key={agt.id} className="hover:bg-[#F6ECEF]/50">
-                              <td className="px-4 py-3">
-                                <p className="font-bold text-[#24161A]">{agt.name}</p>
-                                <p className="font-mono text-[11px] text-[#6E585E]">
-                                  {agt.sarvamAppId} • v{agt.sarvamAppVersion}
-                                </p>
-                              </td>
-                              <td className="px-4 py-3">
-                                <select
-                                  value={agt.clientId}
-                                  onChange={(e) => handleReassignAgentOwner(agt.id, e.target.value)}
-                                  className="rounded-lg border border-[#E5D6DA] bg-[#F4EFF0] px-2.5 py-1.5 text-xs font-semibold"
-                                >
-                                  {clients.map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                      {c.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="px-4 py-3 font-mono font-semibold text-[#732F42]">
-                                {agt.didNumber}
-                              </td>
-                              <td className="px-4 py-3">
-                                <span
-                                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                                    isConn
-                                      ? "bg-[#DCFCE7] text-[#15803D]"
-                                      : "bg-[#F6ECEF] text-[#732F42] border border-[#E5D6DA]"
-                                  }`}
-                                >
-                                  {isConn ? (
-                                    <Wifi className="h-3 w-3" />
-                                  ) : (
-                                    <WifiOff className="h-3 w-3" />
-                                  )}
-                                  {agt.connectionStatus}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-right">
-                                <div className="inline-flex items-center gap-2">
-                                  <button
-                                    onClick={() => handleToggleAgentConnection(agt)}
-                                    className="btn-silk rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer"
-                                  >
-                                    Set {isConn ? "Not Connected" : "Connected"}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title="Remove agent link"
-                                    onClick={() => handleDeleteAgent(agt)}
-                                    className="btn-silk rounded-lg p-1.5 text-[#991B1B] cursor-pointer"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                  {/* Grouped Client Sections — each client is strictly separate */}
+                  <div className="space-y-4">
+                    {clients.map((clientGroup) => {
+                      const clientAgents = agents.filter((a) => a.clientId === clientGroup.id);
+                      return (
+                        <div
+                          key={clientGroup.id}
+                          className="overflow-hidden rounded-xl border border-[#E5D6DA] bg-[#FAF8F8]"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5D6DA] bg-[#F4EFF0] px-4 py-3">
+                            <div className="flex items-center gap-2.5">
+                              <span className="text-sm font-extrabold text-[#24161A]">
+                                {clientGroup.name}
+                              </span>
+                              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#6E585E] border border-[#E5D6DA]">
+                                {clientGroup.industry}
+                              </span>
+                              <span className="rounded-full bg-[#F6ECEF] px-2.5 py-0.5 text-[11px] font-bold text-[#732F42]">
+                                {clientAgents.length} agent{clientAgents.length === 1 ? "" : "s"}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNewAgentClientId(clientGroup.id);
+                                setShowAddAgent(true);
+                              }}
+                              className="btn-silk inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-bold text-[#732F42] cursor-pointer"
+                            >
+                              <Plus className="h-3 w-3" />
+                              Add Agent to {clientGroup.name}
+                            </button>
+                          </div>
+
+                          {clientAgents.length === 0 ? (
+                            <div className="px-4 py-5 text-xs text-[#6E585E]">
+                              No voice agents linked to <strong>{clientGroup.name}</strong> yet. Click{" "}
+                              <strong>+ Add Agent to {clientGroup.name}</strong> above to link one.
+                            </div>
+                          ) : (
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left text-xs">
+                                <thead className="border-b border-[#EFE8EA] bg-[#FAF8F8] text-[#6E585E]">
+                                  <tr>
+                                    <th className="px-4 py-2.5 font-semibold">Agent</th>
+                                    <th className="px-4 py-2.5 font-semibold">+91 Number</th>
+                                    <th className="px-4 py-2.5 font-semibold">Status</th>
+                                    <th className="px-4 py-2.5 font-semibold text-right">Controls</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#F4EBEE]">
+                                  {clientAgents.map((agt) => {
+                                    const isConn = agt.connectionStatus === "Connected";
+                                    return (
+                                      <tr key={agt.id} className="hover:bg-[#F6ECEF]/50">
+                                        <td className="px-4 py-3">
+                                          <p className="font-bold text-[#24161A]">{agt.name}</p>
+                                          <p className="font-mono text-[11px] text-[#6E585E]">
+                                            {agt.sarvamAppId} • v{agt.sarvamAppVersion}
+                                          </p>
+                                        </td>
+                                        <td className="px-4 py-3 font-mono font-semibold text-[#732F42]">
+                                          {agt.didNumber}
+                                        </td>
+                                        <td className="px-4 py-3">
+                                          <span
+                                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                              isConn
+                                                ? "bg-[#DCFCE7] text-[#15803D]"
+                                                : "bg-[#F6ECEF] text-[#732F42] border border-[#E5D6DA]"
+                                            }`}
+                                          >
+                                            {isConn ? (
+                                              <Wifi className="h-3 w-3" />
+                                            ) : (
+                                              <WifiOff className="h-3 w-3" />
+                                            )}
+                                            {agt.connectionStatus}
+                                          </span>
+                                        </td>
+                                        <td className="px-4 py-3 text-right">
+                                          <div className="inline-flex items-center gap-2">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleToggleAgentConnection(agt)}
+                                              className="btn-silk rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer"
+                                            >
+                                              Set {isConn ? "Not Connected" : "Connected"}
+                                            </button>
+                                            {clients.length > 1 && (
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setReassignAgent(agt);
+                                                  setReassignTargetClientId(agt.clientId);
+                                                }}
+                                                className="btn-silk rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[#6E585E] cursor-pointer"
+                                              >
+                                                Move
+                                              </button>
+                                            )}
+                                            <button
+                                              type="button"
+                                              title="Remove agent link"
+                                              onClick={() => handleDeleteAgent(agt)}
+                                              className="btn-silk rounded-lg p-1.5 text-[#991B1B] cursor-pointer"
+                                            >
+                                              <Trash2 className="h-3.5 w-3.5" />
+                                            </button>
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1739,6 +1793,53 @@ export function OwnerAdminConsole() {
               </button>
             </div>
           </motion.div>
+        </div>
+      )}
+
+      {/* Move Agent Modal */}
+      {reassignAgent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await handleReassignAgentOwner(reassignAgent.id, reassignTargetClientId);
+              setReassignAgent(null);
+            }}
+            className="w-full max-w-sm rounded-2xl border border-[#E5D6DA] bg-[#FAF8F8] p-6 shadow-2xl space-y-4"
+          >
+            <h3 className="text-base font-extrabold text-[#24161A]">
+              Move Agent to Another Client
+            </h3>
+            <p className="text-xs text-[#6E585E]">
+              Choose which independent client owns <strong>{reassignAgent.name}</strong>:
+            </p>
+            <select
+              value={reassignTargetClientId}
+              onChange={(e) => setReassignTargetClientId(e.target.value)}
+              className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3.5 py-2.5 text-xs font-semibold"
+            >
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReassignAgent(null)}
+                className="btn-silk rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn-claret rounded-xl px-4 py-2 text-xs font-bold cursor-pointer"
+              >
+                Move Agent
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

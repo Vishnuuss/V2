@@ -113,8 +113,11 @@ export async function POST(req: NextRequest) {
         .limit(200),
     ]);
 
-    if (!client || !agents?.length) {
-      return NextResponse.json({ error: "Client or agent not found." }, { status: 404 });
+    if (!client) {
+      return NextResponse.json({ error: "Client not found." }, { status: 404 });
+    }
+    if (!agents?.length) {
+      return NextResponse.json({ ok: true, synced: 0, scanned: 0 });
     }
 
     const orgId = client.sarvam_org_id || process.env.SARVAM_ORG_ID || "";
