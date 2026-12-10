@@ -461,6 +461,19 @@ export function OwnerAdminConsole() {
     }
   }
 
+  async function handleDeleteEmptyClient(c: AdminClientRow) {
+    const res = await fetch(`/api/clients?id=${encodeURIComponent(c.id)}`, {
+      method: "DELETE",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setBanner({ type: "ok", text: `Removed empty duplicate client "${c.name}".` });
+      await loadAll();
+    } else {
+      setBanner({ type: "err", text: data.error || "Could not remove client." });
+    }
+  }
+
   async function handleToggleAgentConnection(agent: AdminAgentRow) {
     const nextStatus =
       agent.connectionStatus === "Connected" ? "Not Connected" : "Connected";
@@ -1149,6 +1162,16 @@ export function OwnerAdminConsole() {
                                   >
                                     {c.status === "active" ? "Disable" : "Enable"}
                                   </button>
+                                  {c.agentCount === 0 && c.usageInr === 0 && (
+                                    <button
+                                      type="button"
+                                      title="Remove empty duplicate client"
+                                      onClick={() => handleDeleteEmptyClient(c)}
+                                      className="btn-silk rounded-lg p-1.5 text-[#991B1B] cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>

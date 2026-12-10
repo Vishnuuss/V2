@@ -292,7 +292,10 @@ export function AgentsTab({
                             {agent.name}
                           </p>
                           <p className="font-mono text-[11px] text-[#6E585E]">
-                            {agent.didNumber} • v{agent.sarvamAppVersion}
+                            {agent.didNumber} • v{agent.sarvamAppVersion} •{" "}
+                            <span className="uppercase font-sans font-semibold text-[#732F42]">
+                              {agent.direction}
+                            </span>
                           </p>
                         </div>
                       </div>

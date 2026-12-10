@@ -311,3 +311,47 @@ export async function PATCH(req: NextRequest) {
     );
   }
 }
+
+export async function DELETE(req: NextRequest) {
+  const session = await requireAdminSession(req);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const id = req.nextUrl.searchParams.get("id");
+  if (!id) {
+    return NextResponse.json({ error: "Client id is required." }, { status: 400 });
+  }
+
+  const supabase = getSupabaseAdmin();
+  const [payRes, callRes] = await Promise.all([
+    supabase.from("payments").select("id").eq("client_id", id).limit(1),
+    supabase.from("call_logs").select("id").eq("client_id", id).limit(1),
+  ]);
+
+  if ((payRes.data?.length || 0) > 0 || (callRes.data?.length || 0) > 0) {
+    return NextResponse.json(
+      {
+        error:
+          "Cannot delete a client with existing payments or call logs. Use Disable instead to preserve financial audit history.",
+      },
+      { status: 409 }
+    );
+  }
+
+  const { error } = await supabase.from("clients").delete().eq("id", id);
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  await writeAuditLog({
+    adminUserId: session.admin.id,
+    adminEmail: session.admin.email,
+    action: "DELETE_EMPTY_CLIENT",
+    resourceType: "client",
+    resourceId: id,
+    ip: session.ip,
+  });
+
+  return NextResponse.json({ ok: true });
+}

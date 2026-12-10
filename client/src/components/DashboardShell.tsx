@@ -485,6 +485,7 @@ export function DashboardShell() {
                   {activeTab === "logs" && activeClient && (
                     <CallLogsTab
                       client={activeClient}
+                      agents={clientAgents}
                       callLogs={clientLogs}
                       onQuickRedial={(phone, name) => {
                         setPrefillLead({ phone, name });

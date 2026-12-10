@@ -21,23 +21,26 @@ import {
   X,
 } from "lucide-react";
 import { formatDuration, formatINR } from "@/lib/compliance";
-import type { CallLogRecord, ClientWorkspace, TranscriptTurn } from "@/types/aisorigin";
+import type { CallLogRecord, ClientWorkspace, TranscriptTurn, VoiceAgent } from "@/types/aisorigin";
 import { AudioWavePlayer } from "./AudioWavePlayer";
 
 interface CallLogsTabProps {
   client: ClientWorkspace;
+  agents?: VoiceAgent[];
   callLogs: CallLogRecord[];
   onQuickRedial?: (phone: string, leadName: string) => void;
 }
 
 export function CallLogsTab({
   client,
+  agents = [],
   callLogs,
   onQuickRedial,
 }: CallLogsTabProps) {
   const [search, setSearch] = useState("");
   const [directionFilter, setDirectionFilter] = useState<"all" | "inbound" | "outbound">("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "completed" | "no_answer" | "queued">("all");
+  const [agentFilter, setAgentFilter] = useState<string>("all");
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [slideDir, setSlideDir] = useState<1 | -1>(1);
   const [rightTab, setRightTab] = useState<"transcript" | "diagnostics">("transcript");
@@ -51,16 +54,21 @@ export function CallLogsTab({
     setMounted(true);
   }, []);
 
+  const agentNameById = new Map(agents.map((a) => [a.id, a.name]));
+
   const filtered = callLogs.filter((c) => {
     if (directionFilter !== "all" && c.direction !== directionFilter) return false;
     if (statusFilter !== "all" && c.status !== statusFilter) return false;
+    if (agentFilter !== "all" && c.agentId !== agentFilter) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
+    const agtName = (agentNameById.get(c.agentId) || "").toLowerCase();
     return (
       c.leadName.toLowerCase().includes(q) ||
       c.toNumber.toLowerCase().includes(q) ||
       c.fromNumber.toLowerCase().includes(q) ||
-      c.summary.toLowerCase().includes(q)
+      c.summary.toLowerCase().includes(q) ||
+      agtName.includes(q)
     );
   });
 
@@ -194,6 +202,11 @@ export function CallLogsTab({
                       <span className="rounded-full bg-[#FAF8F8] px-2.5 py-0.5 text-[11px] font-bold capitalize text-[#732F42]">
                         {selectedCall.status.replace("_", " ")}
                       </span>
+                      {agentNameById.get(selectedCall.agentId) && (
+                        <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold">
+                          Agent: {agentNameById.get(selectedCall.agentId)}
+                        </span>
+                      )}
                     </div>
                     <p className="mt-0.5 font-mono text-[11px] text-[#F6ECEF]/90">
                       {selectedCall.fromNumber} → {selectedCall.toNumber} •{" "}
@@ -555,6 +568,21 @@ export function CallLogsTab({
             </button>
           ))}
 
+          {agents.length > 1 && (
+            <select
+              value={agentFilter}
+              onChange={(e) => setAgentFilter(e.target.value)}
+              className="rounded-xl border border-[#E5D6DA] bg-[#F4EFF0] px-3 py-2 text-xs font-semibold text-[#24161A] focus:border-[#8B3D52] focus:outline-none"
+            >
+              <option value="all">All Agents ({agents.length})</option>
+              {agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
             value={statusFilter}
             onChange={(e) =>
@@ -620,6 +648,9 @@ export function CallLogsTab({
                           </p>
                           <p className="text-[11px] capitalize text-[#6E585E]">
                             {call.callMode}
+                            {agentNameById.get(call.agentId)
+                              ? ` • ${agentNameById.get(call.agentId)}`
+                              : ""}
                           </p>
                         </div>
                       </div>

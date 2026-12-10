@@ -412,6 +412,8 @@ export function CampaignsTab({
     }
   }
 
+  const agentNameById = new Map(agents.map((a) => [a.id, a.name]));
+
   const filteredDrawerLeads = campaignLeads.filter((lead) => {
     if (leadStatusFilter === "Connected" && lead.callStatus !== "Connected") return false;
     if (leadStatusFilter === "Not Connected" && lead.callStatus !== "Not Connected")
@@ -474,7 +476,7 @@ export function CampaignsTab({
             >
               {agents.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name}
+                  {a.name} ({a.didNumber}) • {a.connectionStatus}
                 </option>
               ))}
             </select>
@@ -716,6 +718,9 @@ export function CampaignsTab({
                       <p className="font-semibold text-[#2B1D21]">{cmp.name}</p>
                       <p className="font-mono text-xs text-[#766066]">
                         {cmp.totalLeads} number{cmp.totalLeads === 1 ? "" : "s"}
+                        {agentNameById.get(cmp.agentId)
+                          ? ` • ${agentNameById.get(cmp.agentId)}`
+                          : ""}
                       </p>
                     </td>
                     <td className="py-3.5 pr-4 text-xs text-[#766066]">
