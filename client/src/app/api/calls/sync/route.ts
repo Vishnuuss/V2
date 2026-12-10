@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClientSession } from "@/lib/client-auth";
+import { requireClientSession, resolveAuthorizedClientId } from "@/lib/client-auth";
 import {
   fetchSarvamInteractions,
   fetchSarvamTranscript,
@@ -67,16 +67,18 @@ function classifyInteraction(item: SarvamInteractionItem): {
  * tight default lookback windows (6h / 25 rows), lead prefetching, and bounded concurrency.
  */
 export async function POST(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const { clientId, campaignId, hoursBack, limit } = (await req.json()) as {
+    const { clientId: rawClientId, campaignId, hoursBack, limit } = (await req.json()) as {
       clientId: string;
       campaignId?: string;
       hoursBack?: number;
       limit?: number;
     };
+    const clientId = resolveAuthorizedClientId(session, rawClientId) || "";
 
     if (!clientId) {
       return NextResponse.json({ error: "clientId is required." }, { status: 400 });

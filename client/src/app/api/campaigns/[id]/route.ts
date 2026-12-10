@@ -8,7 +8,8 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
@@ -33,6 +34,9 @@ export async function GET(
 
     if (cmpRes.error || !cmpRes.data) {
       return NextResponse.json({ error: "Campaign not found." }, { status: 404 });
+    }
+    if (!session.isMasterOwner && session.clientId && cmpRes.data.client_id !== session.clientId) {
+      return NextResponse.json({ error: "Forbidden for this workspace." }, { status: 403 });
     }
 
     const mappedCalls = (callsRes.data || []).map(mapCallLogRow);
@@ -154,7 +158,8 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
@@ -165,6 +170,19 @@ export async function PATCH(
 
   const supabase = getSupabaseAdmin();
   if (supabase) {
+    if (!session.isMasterOwner && session.clientId) {
+      const { data: existing } = await supabase
+        .from("campaigns")
+        .select("client_id")
+        .eq("id", id)
+        .maybeSingle();
+      if (!existing) {
+        return NextResponse.json({ error: "Campaign not found." }, { status: 404 });
+      }
+      if (existing.client_id !== session.clientId) {
+        return NextResponse.json({ error: "Forbidden for this workspace." }, { status: 403 });
+      }
+    }
     const baseUpdates: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (status) baseUpdates.status = status;
     const extUpdates =
@@ -207,12 +225,26 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
   const supabase = getSupabaseAdmin();
   if (supabase) {
+    if (!session.isMasterOwner && session.clientId) {
+      const { data: existing } = await supabase
+        .from("campaigns")
+        .select("client_id")
+        .eq("id", id)
+        .maybeSingle();
+      if (!existing) {
+        return NextResponse.json({ error: "Campaign not found." }, { status: 404 });
+      }
+      if (existing.client_id !== session.clientId) {
+        return NextResponse.json({ error: "Forbidden for this workspace." }, { status: 403 });
+      }
+    }
     const { error } = await supabase.from("campaigns").delete().eq("id", id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });

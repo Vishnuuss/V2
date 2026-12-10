@@ -5,6 +5,7 @@ import {
   constantTimeEquals,
   signClientSessionToken,
 } from "@/lib/client-auth";
+import { verifyPasswordScrypt } from "@/lib/password";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 const g = globalThis as unknown as {
@@ -55,7 +56,7 @@ export async function POST(req: NextRequest) {
     const configuredEmail = (process.env.CLIENT_LOGIN_EMAIL || "").trim().toLowerCase();
     const configuredPassword = process.env.CLIENT_LOGIN_PASSWORD || "";
 
-    if (!configuredEmail || !configuredPassword || !process.env.CLIENT_SESSION_SECRET) {
+    if (!process.env.CLIENT_SESSION_SECRET) {
       return NextResponse.json(
         { error: "Client authentication environment variables are not configured." },
         { status: 503 }
@@ -97,12 +98,69 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const [emailOk, passOk] = await Promise.all([
-      constantTimeEquals(email, configuredEmail),
-      constantTimeEquals(password, configuredPassword),
-    ]);
+    // 1. Check per-client isolated portal logins (client_login_accounts) first
+    let authenticatedEmail: string | null = null;
+    let authenticatedClientId: string | null = null;
+    let isMasterOwner = false;
 
-    if (!emailOk || !passOk) {
+    if (supabase) {
+      const { data: account, error: accErr } = await supabase
+        .from("client_login_accounts")
+        .select("id, client_id, email, password_hash, is_active")
+        .eq("email", email)
+        .maybeSingle();
+
+      if (!accErr && account) {
+        if (account.is_active && verifyPasswordScrypt(password, account.password_hash)) {
+          const { data: clientRow } = await supabase
+            .from("clients")
+            .select("id, status")
+            .eq("id", account.client_id)
+            .maybeSingle();
+
+          if (!clientRow || clientRow.status === "suspended") {
+            return NextResponse.json(
+              { error: "This client workspace is suspended. Contact AISORIGIN support." },
+              { status: 403 }
+            );
+          }
+
+          authenticatedEmail = account.email;
+          authenticatedClientId = account.client_id;
+          isMasterOwner = false;
+
+          await supabase
+            .from("client_login_accounts")
+            .update({ last_login_at: new Date().toISOString() })
+            .eq("id", account.id);
+        } else {
+          // Account email exists in client_login_accounts but password wrong or disabled -> fail closed
+          recordMemoryFailure(ipKey);
+          recordMemoryFailure(emailKey);
+          await supabase.from("admin_login_attempts").insert({
+            email,
+            ip_address: `client:${ip}`,
+            succeeded: false,
+          });
+          return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
+        }
+      }
+    }
+
+    // 2. Fallback to configured Agency Master login (can view & switch all workspaces)
+    if (!authenticatedEmail && configuredEmail && configuredPassword) {
+      const [emailOk, passOk] = await Promise.all([
+        constantTimeEquals(email, configuredEmail),
+        constantTimeEquals(password, configuredPassword),
+      ]);
+      if (emailOk && passOk) {
+        authenticatedEmail = configuredEmail;
+        authenticatedClientId = null;
+        isMasterOwner = true;
+      }
+    }
+
+    if (!authenticatedEmail) {
       recordMemoryFailure(ipKey);
       recordMemoryFailure(emailKey);
       if (supabase) {
@@ -119,16 +177,23 @@ export async function POST(req: NextRequest) {
     clearMemoryFailure(emailKey);
     if (supabase) {
       await supabase.from("admin_login_attempts").insert({
-        email,
+        email: authenticatedEmail,
         ip_address: `client:${ip}`,
         succeeded: true,
       });
     }
 
-    const { token, expiresAt } = await signClientSessionToken(configuredEmail);
+    const { token, expiresAt } = await signClientSessionToken(authenticatedEmail, {
+      clientId: authenticatedClientId,
+      isMasterOwner,
+    });
     const res = NextResponse.json({
       ok: true,
-      user: { email: configuredEmail },
+      user: {
+        email: authenticatedEmail,
+        clientId: authenticatedClientId,
+        isMasterOwner,
+      },
       expiresAt,
     });
 

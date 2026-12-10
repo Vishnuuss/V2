@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClientSession } from "@/lib/client-auth";
+import { requireClientSession, resolveAuthorizedClientId } from "@/lib/client-auth";
 import {
   calculatePulseBilling,
   isWithinTraiWindowIST,
@@ -11,13 +11,14 @@ import { triggerSingleOutboundCall } from "@/lib/sarvam";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 export async function POST(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
     const body = await req.json();
     const {
-      clientId,
+      clientId: rawClientId,
       agentId,
       phoneNumber,
       leadName = "Prospect",
@@ -31,6 +32,7 @@ export async function POST(req: NextRequest) {
       customContext?: Record<string, string>;
       bypassTraiWindow?: boolean;
     };
+    const clientId = resolveAuthorizedClientId(session, rawClientId) || "";
 
     const normalizedPhone = normalizeIndianPhone(phoneNumber || "");
     if (!normalizedPhone) {

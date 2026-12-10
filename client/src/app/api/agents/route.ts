@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClientSession } from "@/lib/client-auth";
+import { requireClientSession, resolveAuthorizedClientId } from "@/lib/client-auth";
 import { getDemoDb } from "@/lib/demo-store";
 import { mapAgentRow } from "@/lib/mappers";
 import {
@@ -27,14 +27,15 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
     const body = await req.json();
     const {
       id,
-      clientId,
+      clientId: rawClientId,
       name,
       connectionStatus,
       inboundSchedule,
@@ -49,6 +50,7 @@ export async function PATCH(req: NextRequest) {
         timezone?: string;
       };
     };
+    const clientId = resolveAuthorizedClientId(session, rawClientId) || undefined;
 
     if (!id) {
       return NextResponse.json({ error: "Agent id is required." }, { status: 400 });

@@ -8,7 +8,11 @@ export async function GET(req: NextRequest) {
   }
   return NextResponse.json({
     authenticated: true,
-    user: { email: session.email },
+    user: {
+      email: session.email,
+      clientId: session.clientId ?? null,
+      isMasterOwner: Boolean(session.isMasterOwner),
+    },
     expiresAt: new Date(session.exp).toISOString(),
   });
 }

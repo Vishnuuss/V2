@@ -1,14 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClientSession } from "@/lib/client-auth";
+import { requireClientSession, resolveAuthorizedClientId } from "@/lib/client-auth";
 import { getDemoDb } from "@/lib/demo-store";
 import { mapCallLogRow } from "@/lib/mappers";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 export async function GET(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const clientId = req.nextUrl.searchParams.get("clientId");
+  const clientId = resolveAuthorizedClientId(
+    session,
+    req.nextUrl.searchParams.get("clientId")
+  );
   const supabase = getSupabaseAdmin();
 
   if (supabase) {

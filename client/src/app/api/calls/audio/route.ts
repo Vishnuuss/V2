@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClientSession } from "@/lib/client-auth";
+import { requireClientSession, resolveAuthorizedClientId } from "@/lib/client-auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 const SARVAM_BASE = "https://apps.sarvam.ai/api";
@@ -27,11 +27,13 @@ function getAudioCache(): Map<string, CachedAudio> {
  * (instant browser seeking/scrubbing to any second) work reliably.
  */
 export async function GET(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const clientId = req.nextUrl.searchParams.get("clientId") || "";
+    const clientId =
+      resolveAuthorizedClientId(session, req.nextUrl.searchParams.get("clientId")) || "";
     const interactionId = req.nextUrl.searchParams.get("interactionId") || "";
     const queryAppId = req.nextUrl.searchParams.get("appId") || "";
 

@@ -6,6 +6,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/auth/logout",
   "/api/auth/me",
   "/api/webhooks/sarvam",
+  "/api/leads/instant",
 ];
 
 function applySecurityHeaders(res: NextResponse) {

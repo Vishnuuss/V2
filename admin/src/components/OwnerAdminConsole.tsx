@@ -6,8 +6,11 @@ import {
   Activity,
   Bot,
   CheckCircle2,
+  ClipboardCheck,
+  Copy,
   CreditCard,
   History,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -43,6 +46,26 @@ interface OverviewMetrics {
   totalWalletBalanceInr: number;
 }
 
+interface ClientPortalLoginRow {
+  id: string;
+  email: string;
+  role: string;
+  isActive: boolean;
+  lastLoginAt?: string | null;
+}
+
+interface ClientOnboardingChecklist {
+  doc01_proposal_sent?: boolean;
+  doc02_msa_signed?: boolean;
+  doc03_setup_invoice_paid?: boolean;
+  doc04_welcome_sent?: boolean;
+  doc05_voice_brain_received?: boolean;
+  doc06_dlt_kyc_verified?: boolean;
+  doc07_uat_signed?: boolean;
+  doc08_handover_done?: boolean;
+  notes?: string | null;
+}
+
 interface AdminClientRow {
   id: string;
   name: string;
@@ -52,8 +75,26 @@ interface AdminClientRow {
   status: "active" | "suspended";
   agentCount: number;
   usageInr: number;
+  sarvamWorkspaceId?: string;
+  gstin?: string;
+  setupFeeInr?: number;
+  setupPaid?: boolean;
+  instantWebhookKey?: string | null;
+  portalLogins?: ClientPortalLoginRow[];
+  onboarding?: ClientOnboardingChecklist | null;
   createdAt: string;
 }
+
+const ONBOARDING_DOCS: Array<{ key: keyof ClientOnboardingChecklist; label: string }> = [
+  { key: "doc01_proposal_sent", label: "DOC-01 • Proposal & Quote Sent" },
+  { key: "doc02_msa_signed", label: "DOC-02 • MSA + TRAI/DPDP Signed" },
+  { key: "doc03_setup_invoice_paid", label: "DOC-03 • Setup Fee + GST Invoice Paid" },
+  { key: "doc04_welcome_sent", label: "DOC-04 • Welcome Kit Sent" },
+  { key: "doc05_voice_brain_received", label: "DOC-05 • Voice Brain & Script Intake Received" },
+  { key: "doc06_dlt_kyc_verified", label: "DOC-06 • DLT & DPDP Consent KYC Verified" },
+  { key: "doc07_uat_signed", label: "DOC-07 • UAT Testing Scorecard Signed" },
+  { key: "doc08_handover_done", label: "DOC-08 • Live Portal Handover Completed" },
+];
 
 interface AdminAgentRow {
   id: string;
@@ -133,15 +174,26 @@ export function OwnerAdminConsole() {
   const [migrationWarning, setMigrationWarning] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  // Add / Edit Client state
+  // Add / Edit Client + Multi-Tenant Portal Login + Onboarding Modal state
   const [showAddClient, setShowAddClient] = useState(false);
   const [newClientName, setNewClientName] = useState("");
   const [newClientIndustry, setNewClientIndustry] = useState("");
-  const [newClientRate, setNewClientRate] = useState("5.00");
+  const [newClientRate, setNewClientRate] = useState("6.00");
+  const [newClientSetupFee, setNewClientSetupFee] = useState("20000");
+  const [newClientPortalEmail, setNewClientPortalEmail] = useState("");
+  const [newClientPortalPassword, setNewClientPortalPassword] = useState("");
+  const [newClientWorkspaceId, setNewClientWorkspaceId] = useState("");
   const [editingClient, setEditingClient] = useState<AdminClientRow | null>(null);
   const [editClientName, setEditClientName] = useState("");
   const [editClientIndustry, setEditClientIndustry] = useState("");
-  const [editClientRate, setEditClientRate] = useState("5.00");
+  const [editClientRate, setEditClientRate] = useState("6.00");
+  const [editClientWorkspaceId, setEditClientWorkspaceId] = useState("");
+  const [portalModalClient, setPortalModalClient] = useState<AdminClientRow | null>(null);
+  const [portalEmailInput, setPortalEmailInput] = useState("");
+  const [portalPassInput, setPortalPassInput] = useState("");
+  const [portalBusy, setPortalBusy] = useState(false);
+  const [checklistClient, setChecklistClient] = useState<AdminClientRow | null>(null);
+  const [checklistBusy, setChecklistBusy] = useState(false);
 
   // Agents sync state
   const [syncingAgents, setSyncingAgents] = useState(false);
@@ -191,7 +243,13 @@ export function OwnerAdminConsole() {
     setPayments(pyData.payments || []);
     setPaymentRequests(loadedRequests);
     setAuditLogs(auData.logs || []);
-    setMigrationWarning(pyData.migrationRequired ? pyData.error : null);
+    setMigrationWarning(
+      pyData.migrationRequired
+        ? pyData.error
+        : clData.migrationRequired
+        ? clData.migrationMessage
+        : null
+    );
 
     const firstPending = loadedRequests.find((r) => r.status === "pending");
     if (firstPending) {
@@ -237,7 +295,17 @@ export function OwnerAdminConsole() {
       body: JSON.stringify({
         name: newClientName,
         industry: newClientIndustry || "General",
-        ratePerMinInr: Number(newClientRate) || 5,
+        ratePerMinInr: Number(newClientRate) || 6,
+        setupFeeInr: Number(newClientSetupFee) || 20000,
+        ...(newClientWorkspaceId.trim()
+          ? { sarvamWorkspaceId: newClientWorkspaceId.trim() }
+          : {}),
+        ...(newClientPortalEmail.trim() && newClientPortalPassword
+          ? {
+              portalEmail: newClientPortalEmail.trim(),
+              portalPassword: newClientPortalPassword,
+            }
+          : {}),
       }),
     });
     const data = await res.json();
@@ -245,7 +313,17 @@ export function OwnerAdminConsole() {
       setShowAddClient(false);
       setNewClientName("");
       setNewClientIndustry("");
-      setBanner({ type: "ok", text: `Client "${data.client.name}" created.` });
+      setNewClientPortalEmail("");
+      setNewClientPortalPassword("");
+      setNewClientWorkspaceId("");
+      setBanner({
+        type: "ok",
+        text: data.portalLoginCreated
+          ? `Client "${data.client.name}" + fresh portal login created.`
+          : data.portalWarning
+          ? `Client "${data.client.name}" created (portal note: ${data.portalWarning}).`
+          : `Client "${data.client.name}" created with 0 data.`,
+      });
       await loadAll();
     } else {
       setBanner({ type: "err", text: data.error || "Failed to add client." });
@@ -262,7 +340,8 @@ export function OwnerAdminConsole() {
         id: editingClient.id,
         name: editClientName,
         industry: editClientIndustry,
-        ratePerMinInr: Number(editClientRate) || 5,
+        ratePerMinInr: Number(editClientRate) || 6,
+        sarvamWorkspaceId: editClientWorkspaceId,
       }),
     });
     const data = await res.json();
@@ -273,6 +352,86 @@ export function OwnerAdminConsole() {
     } else {
       setBanner({ type: "err", text: data.error || "Update failed." });
     }
+  }
+
+  async function handleSavePortalLogin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!portalModalClient) return;
+    setPortalBusy(true);
+    try {
+      const res = await fetch("/api/client-logins", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientId: portalModalClient.id,
+          email: portalEmailInput,
+          password: portalPassInput,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setPortalModalClient(null);
+        setPortalEmailInput("");
+        setPortalPassInput("");
+        setBanner({
+          type: "ok",
+          text: `Saved isolated portal login for ${portalModalClient.name} (${data.login.email}).`,
+        });
+        await loadAll();
+      } else {
+        setBanner({ type: "err", text: data.error || "Could not save portal login." });
+      }
+    } finally {
+      setPortalBusy(false);
+    }
+  }
+
+  async function handleTogglePortalLoginActive(login: ClientPortalLoginRow) {
+    const res = await fetch("/api/client-logins", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: login.id, isActive: !login.isActive }),
+    });
+    if (res.ok) {
+      setBanner({
+        type: "ok",
+        text: `${login.email} ${!login.isActive ? "enabled" : "disabled"}.`,
+      });
+      await loadAll();
+    }
+  }
+
+  async function handleToggleChecklistDoc(
+    client: AdminClientRow,
+    key: keyof ClientOnboardingChecklist,
+    nextVal: boolean
+  ) {
+    setChecklistBusy(true);
+    try {
+      const res = await fetch("/api/onboarding", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientId: client.id, [key]: nextVal }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setChecklistClient((prev) =>
+          prev && prev.id === client.id
+            ? { ...prev, onboarding: data.checklist }
+            : prev
+        );
+        await loadAll();
+      } else {
+        setBanner({ type: "err", text: data.error || "Checklist update failed." });
+      }
+    } finally {
+      setChecklistBusy(false);
+    }
+  }
+
+  async function copyText(text: string, label: string) {
+    await navigator.clipboard.writeText(text);
+    setBanner({ type: "ok", text: `${label} copied to clipboard.` });
   }
 
   async function handleToggleClientStatus(c: AdminClientRow) {
@@ -701,7 +860,7 @@ export function OwnerAdminConsole() {
                         <input
                           type="text"
                           required
-                          placeholder="Client Company Name"
+                          placeholder="Client Company Name *"
                           value={newClientName}
                           onChange={(e) => setNewClientName(e.target.value)}
                           className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
@@ -716,9 +875,39 @@ export function OwnerAdminConsole() {
                         <input
                           type="number"
                           step="0.5"
-                          placeholder="Rate ₹/min"
+                          placeholder="Rate ₹/min (e.g. 6)"
                           value={newClientRate}
                           onChange={(e) => setNewClientRate(e.target.value)}
+                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                        />
+                        <input
+                          type="number"
+                          step="500"
+                          placeholder="Setup Fee ₹ (20000)"
+                          value={newClientSetupFee}
+                          onChange={(e) => setNewClientSetupFee(e.target.value)}
+                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                        />
+                        <input
+                          type="email"
+                          placeholder="Client Portal Email (fresh login)"
+                          value={newClientPortalEmail}
+                          onChange={(e) => setNewClientPortalEmail(e.target.value)}
+                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="password"
+                          minLength={8}
+                          placeholder="Portal Password (min 8 chars)"
+                          value={newClientPortalPassword}
+                          onChange={(e) => setNewClientPortalPassword(e.target.value)}
+                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Sarvam Workspace ID (optional)"
+                          value={newClientWorkspaceId}
+                          onChange={(e) => setNewClientWorkspaceId(e.target.value)}
                           className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
                         />
                         <div className="flex gap-2">
@@ -726,7 +915,7 @@ export function OwnerAdminConsole() {
                             type="submit"
                             className="btn-claret flex-1 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer"
                           >
-                            Save Client
+                            Create Client
                           </button>
                           <button
                             type="button"
@@ -742,7 +931,7 @@ export function OwnerAdminConsole() {
                     {editingClient && (
                       <form
                         onSubmit={handleSaveEditClient}
-                        className="mt-5 grid grid-cols-1 gap-3 rounded-xl border border-[#8B3D52] bg-[#F6ECEF] p-4 sm:grid-cols-4"
+                        className="mt-5 grid grid-cols-1 gap-3 rounded-xl border border-[#8B3D52] bg-[#F6ECEF] p-4 sm:grid-cols-5"
                       >
                         <input
                           type="text"
@@ -762,6 +951,13 @@ export function OwnerAdminConsole() {
                           step="0.5"
                           value={editClientRate}
                           onChange={(e) => setEditClientRate(e.target.value)}
+                          className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Sarvam Workspace ID"
+                          value={editClientWorkspaceId}
+                          onChange={(e) => setEditClientWorkspaceId(e.target.value)}
                           className="rounded-xl border border-[#E5D6DA] bg-white px-3 py-2 font-mono text-xs"
                         />
                         <div className="flex gap-2">
@@ -787,6 +983,7 @@ export function OwnerAdminConsole() {
                         <thead className="border-b border-[#E5D6DA] bg-[#F4EFF0] text-[#6E585E]">
                           <tr>
                             <th className="px-4 py-3 font-semibold">Client</th>
+                            <th className="px-4 py-3 font-semibold">Portal Login &amp; SOP</th>
                             <th className="px-4 py-3 font-semibold">Agents</th>
                             <th className="px-4 py-3 font-semibold text-right">Rate / Min</th>
                             <th className="px-4 py-3 font-semibold text-right">Balance</th>
@@ -796,11 +993,53 @@ export function OwnerAdminConsole() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#F4EBEE] bg-[#FAF8F8]">
-                          {clients.map((c) => (
+                          {clients.map((c) => {
+                            const primaryLogin = c.portalLogins?.[0];
+                            const docsDone = ONBOARDING_DOCS.filter(
+                              (d) => Boolean(c.onboarding?.[d.key])
+                            ).length;
+                            return (
                             <tr key={c.id} className="hover:bg-[#F6ECEF]/50">
                               <td className="px-4 py-3">
                                 <p className="font-bold text-[#24161A]">{c.name}</p>
                                 <p className="text-[11px] text-[#6E585E]">{c.industry}</p>
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPortalModalClient(c);
+                                      setPortalEmailInput(primaryLogin?.email || "");
+                                      setPortalPassInput("");
+                                    }}
+                                    className="btn-silk inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#732F42] cursor-pointer"
+                                  >
+                                    <KeyRound className="h-3 w-3" />
+                                    {primaryLogin ? primaryLogin.email : "Set Login"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setChecklistClient(c)}
+                                    className="btn-silk inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#24161A] cursor-pointer"
+                                  >
+                                    <ClipboardCheck className="h-3 w-3 text-[#8B3D52]" />
+                                    {docsDone}/8 Docs
+                                  </button>
+                                  {c.instantWebhookKey && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        copyText(c.instantWebhookKey!, `${c.name} Instant Lead Key`)
+                                      }
+                                      title="Copy Service 1 Instant Lead Calling key"
+                                      className="btn-silk inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-mono text-[#6E585E] cursor-pointer"
+                                    >
+                                      <Copy className="h-3 w-3" />
+                                      Webhook
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                               <td className="px-4 py-3 font-bold tabular-nums text-[#732F42]">
                                 {c.agentCount}
@@ -833,6 +1072,7 @@ export function OwnerAdminConsole() {
                                       setEditClientName(c.name);
                                       setEditClientIndustry(c.industry);
                                       setEditClientRate(String(c.ratePerMinInr));
+                                      setEditClientWorkspaceId(c.sarvamWorkspaceId || "");
                                     }}
                                     className="btn-silk rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
                                   >
@@ -847,7 +1087,8 @@ export function OwnerAdminConsole() {
                                 </div>
                               </td>
                             </tr>
-                          ))}
+                          );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -1288,6 +1529,141 @@ export function OwnerAdminConsole() {
               </button>
             </div>
           </motion.div>
+        </div>
+      )}
+
+      {/* Isolated Portal Login Modal */}
+      {portalModalClient && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleSavePortalLogin}
+            className="w-full max-w-md rounded-2xl border border-[#E5D6DA] bg-[#FAF8F8] p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-[#24161A]">
+                Client Portal Login — {portalModalClient.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPortalModalClient(null)}
+                className="rounded-lg p-1 text-[#6E585E] hover:bg-[#F4EFF0] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[#6E585E]">
+              Signing in with this account locks the Client Portal strictly to{" "}
+              <strong>{portalModalClient.name}</strong> (fresh 0-data isolation, no workspace switcher).
+            </p>
+            {(portalModalClient.portalLogins || []).length > 0 && (
+              <div className="space-y-1.5 rounded-xl border border-[#E5D6DA] bg-[#F4EFF0] p-3 text-xs">
+                <p className="font-bold text-[#6E585E]">Existing Logins</p>
+                {(portalModalClient.portalLogins || []).map((l) => (
+                  <div key={l.id} className="flex items-center justify-between">
+                    <span className="font-mono font-semibold text-[#24161A]">{l.email}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePortalLoginActive(l)}
+                      className="btn-silk rounded-lg px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
+                    >
+                      {l.isActive ? "Active (Lock)" : "Locked (Unlock)"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="space-y-2.5">
+              <input
+                type="email"
+                required
+                placeholder="Client login email (e.g. team@company.in)"
+                value={portalEmailInput}
+                onChange={(e) => setPortalEmailInput(e.target.value)}
+                className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3.5 py-2.5 text-xs focus:border-[#8B3D52] focus:outline-none"
+              />
+              <input
+                type="password"
+                required
+                minLength={8}
+                placeholder="New password (min 8 characters)"
+                value={portalPassInput}
+                onChange={(e) => setPortalPassInput(e.target.value)}
+                className="w-full rounded-xl border border-[#E5D6DA] bg-white px-3.5 py-2.5 text-xs focus:border-[#8B3D52] focus:outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPortalModalClient(null)}
+                className="btn-silk rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={portalBusy}
+                className="btn-claret rounded-xl px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {portalBusy ? "Saving..." : "Save / Reset Login"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 8-Document Onboarding SOP Modal */}
+      {checklistClient && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-[#E5D6DA] bg-[#FAF8F8] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-[#24161A]">
+                  Onboarding SOP Checklist — {checklistClient.name}
+                </h3>
+                <p className="text-xs text-[#6E585E]">
+                  Standardized Day 0 → Handover document gates (V2/agency-kit).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChecklistClient(null)}
+                className="rounded-lg p-1 text-[#6E585E] hover:bg-[#F4EFF0] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {ONBOARDING_DOCS.map((doc) => {
+                const checked = Boolean(checklistClient.onboarding?.[doc.key]);
+                return (
+                  <label
+                    key={doc.key}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-[#E5D6DA] bg-[#F4EFF0] px-3.5 py-2.5 text-xs font-semibold text-[#24161A] cursor-pointer hover:bg-[#F6ECEF]"
+                  >
+                    <span>{doc.label}</span>
+                    <input
+                      type="checkbox"
+                      disabled={checklistBusy}
+                      checked={checked}
+                      onChange={(e) =>
+                        handleToggleChecklistDoc(checklistClient, doc.key, e.target.checked)
+                      }
+                      className="h-4 w-4 accent-[#8B3D52]"
+                    />
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setChecklistClient(null)}
+                className="btn-claret rounded-xl px-5 py-2 text-xs font-bold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

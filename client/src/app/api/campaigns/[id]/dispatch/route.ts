@@ -8,7 +8,8 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
@@ -40,6 +41,9 @@ export async function POST(
 
     if (cmpErr || !campaign) {
       return NextResponse.json({ error: "Campaign not found." }, { status: 404 });
+    }
+    if (!session.isMasterOwner && session.clientId && campaign.client_id !== session.clientId) {
+      return NextResponse.json({ error: "Forbidden for this workspace." }, { status: 403 });
     }
 
     if (campaign.status === "paused" && !targetLeadId) {

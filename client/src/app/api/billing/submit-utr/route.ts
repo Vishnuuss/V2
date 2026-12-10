@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClientSession } from "@/lib/client-auth";
+import { requireClientSession, resolveAuthorizedClientId } from "@/lib/client-auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 /**
@@ -7,7 +7,8 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
  * Status remains 'pending' until the owner verifies & adds credits on :3001.
  */
 export async function POST(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
@@ -17,10 +18,11 @@ export async function POST(req: NextRequest) {
       upiTransactionId: string;
     };
 
+    const clientId = resolveAuthorizedClientId(session, body.clientId) || "";
     const credits = Number(Number(body.creditsRequestedInr || 0).toFixed(2));
     const utr = (body.upiTransactionId || "").trim();
 
-    if (!body.clientId || !Number.isFinite(credits) || credits <= 0 || utr.length < 4) {
+    if (!clientId || !Number.isFinite(credits) || credits <= 0 || utr.length < 4) {
       return NextResponse.json(
         { error: "Please enter a valid credit amount and UTR number (min 4 characters)." },
         { status: 400 }
@@ -51,7 +53,7 @@ export async function POST(req: NextRequest) {
     const { data, error } = await supabase
       .from("payment_requests")
       .insert({
-        client_id: body.clientId,
+        client_id: clientId,
         credits_requested_inr: credits,
         gst_amount_inr: gst,
         total_paid_inr: total,

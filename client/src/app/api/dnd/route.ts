@@ -1,14 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClientSession } from "@/lib/client-auth";
+import { requireClientSession, resolveAuthorizedClientId } from "@/lib/client-auth";
 import { normalizeIndianPhone } from "@/lib/compliance";
 import { getDemoDb } from "@/lib/demo-store";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 export async function GET(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const clientId = req.nextUrl.searchParams.get("clientId");
+  const clientId = resolveAuthorizedClientId(
+    session,
+    req.nextUrl.searchParams.get("clientId")
+  );
   if (!clientId) {
     return NextResponse.json({ error: "clientId required" }, { status: 400 });
   }
@@ -35,14 +39,16 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const { clientId, phoneNumber, reason = "manual_opt_out" } = (await req.json()) as {
+  const { clientId: rawClientId, phoneNumber, reason = "manual_opt_out" } = (await req.json()) as {
     clientId: string;
     phoneNumber: string;
     reason?: string;
   };
+  const clientId = resolveAuthorizedClientId(session, rawClientId);
   const phone = normalizeIndianPhone(phoneNumber || "");
   if (!clientId || !phone) {
     return NextResponse.json({ error: "Valid clientId and +91 phone required." }, { status: 400 });
@@ -63,10 +69,14 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const clientId = req.nextUrl.searchParams.get("clientId");
+  const clientId = resolveAuthorizedClientId(
+    session,
+    req.nextUrl.searchParams.get("clientId")
+  );
   const phone = req.nextUrl.searchParams.get("phone");
   if (!clientId || !phone) {
     return NextResponse.json({ error: "clientId and phone required" }, { status: 400 });

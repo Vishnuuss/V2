@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClientSession } from "@/lib/client-auth";
+import { requireClientSession, resolveAuthorizedClientId } from "@/lib/client-auth";
 import { getDemoDb } from "@/lib/demo-store";
 import {
   mapAgentRow,
@@ -12,26 +12,37 @@ import {
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 /**
- * Client-scoped workspace loader for :3000.
- * Strict tenant isolation: returns ONLY the requested (or default) active client's
- * agents, campaigns, call logs, wallet transactions, and payment receipts.
+ * Client-scoped workspace loader for Client Portal.
+ * Strict tenant isolation:
+ * - Client accounts (`isMasterOwner === false`) ONLY load their own `session.clientId`
+ * - Master Owner (`isMasterOwner === true`) can switch between workspaces
  * Never exposes agency COGS or administrative mutation endpoints.
  */
 export async function GET(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const requestedClientId = req.nextUrl.searchParams.get("clientId");
+  const requestedClientId = resolveAuthorizedClientId(
+    session,
+    req.nextUrl.searchParams.get("clientId")
+  );
   const supabase = getSupabaseAdmin();
 
   if (supabase) {
-    const { data: clientRows, error: cliErr } = await supabase
+    let clientQuery = supabase
       .from("clients")
       .select(
         "id, name, slug, industry, primary_language, plan_tier, rate_per_min_inr, monthly_retainer_inr, wallet_balance_inr, low_balance_threshold_inr, status, created_at"
       )
       .neq("status", "suspended")
       .order("created_at", { ascending: true });
+
+    if (!session.isMasterOwner && session.clientId) {
+      clientQuery = clientQuery.eq("id", session.clientId);
+    }
+
+    const { data: clientRows, error: cliErr } = await clientQuery;
 
     if (cliErr) {
       return NextResponse.json({ error: cliErr.message }, { status: 500 });

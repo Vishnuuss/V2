@@ -66,7 +66,11 @@ export function DashboardShell() {
   const [selectedClientId, setSelectedClientId] = useState<string>("");
   const [prefillLead, setPrefillLead] = useState<{ phone: string; name: string } | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
-  const [authedUser, setAuthedUser] = useState<{ email: string } | null>(null);
+  const [authedUser, setAuthedUser] = useState<{
+    email: string;
+    clientId?: string | null;
+    isMasterOwner?: boolean;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -377,7 +381,7 @@ export function DashboardShell() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {clients.length > 0 && (
+            {authedUser?.isMasterOwner && clients.length > 0 ? (
               <select
                 value={selectedClientId}
                 onChange={(e) => setSelectedClientId(e.target.value)}
@@ -390,7 +394,11 @@ export function DashboardShell() {
                   </option>
                 ))}
               </select>
-            )}
+            ) : activeClient ? (
+              <span className="rounded-xl border border-[#E5D6DA] bg-[#F4EFF0] px-3 py-1.5 text-xs font-semibold text-[#24161A]">
+                {activeClient.name}
+              </span>
+            ) : null}
 
             {activeClient && (
               <>

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClientSession } from "@/lib/client-auth";
+import { requireClientSession, resolveAuthorizedClientId } from "@/lib/client-auth";
 import { isWithinTraiWindowIST, normalizeIndianPhone } from "@/lib/compliance";
 import { getDemoDb } from "@/lib/demo-store";
 import { mapCampaignRow } from "@/lib/mappers";
@@ -7,10 +7,14 @@ import { createSarvamCampaign, triggerSingleOutboundCall } from "@/lib/sarvam";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 export async function GET(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const clientId = req.nextUrl.searchParams.get("clientId");
+  const clientId = resolveAuthorizedClientId(
+    session,
+    req.nextUrl.searchParams.get("clientId")
+  );
   const supabase = getSupabaseAdmin();
 
   if (supabase) {
@@ -32,13 +36,14 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await requireClientSession(req))) {
+  const session = await requireClientSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
     const body = await req.json();
       const {
-        clientId,
+        clientId: rawClientId,
         agentId,
         name,
         windowStartIst = "09:00",
@@ -58,6 +63,7 @@ export async function POST(req: NextRequest) {
         bypassTraiWindow?: boolean;
         leads: Array<{ name?: string; phone: string; variables?: Record<string, string> }>;
       };
+      const clientId = resolveAuthorizedClientId(session, rawClientId) || "";
       const safeMaxRetries = Math.min(5, Math.max(0, Number(maxRetries ?? 2)));
 
     if (!clientId || !agentId) {

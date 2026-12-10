@@ -5,6 +5,8 @@ export const CLIENT_SESSION_TTL_SECONDS = 60 * 60 * 4; // 4-hour HTTP-only sessi
 
 export interface ClientSessionPayload {
   email: string;
+  clientId?: string | null;
+  isMasterOwner?: boolean;
   exp: number;
 }
 
@@ -51,12 +53,20 @@ async function getHmacKey(): Promise<CryptoKey> {
   );
 }
 
-export async function signClientSessionToken(email: string): Promise<{
+export async function signClientSessionToken(
+  email: string,
+  options?: { clientId?: string | null; isMasterOwner?: boolean }
+): Promise<{
   token: string;
   expiresAt: string;
 }> {
   const exp = Date.now() + CLIENT_SESSION_TTL_SECONDS * 1000;
-  const payload: ClientSessionPayload = { email: email.toLowerCase(), exp };
+  const payload: ClientSessionPayload = {
+    email: email.toLowerCase(),
+    clientId: options?.clientId ?? null,
+    isMasterOwner: options?.isMasterOwner ?? false,
+    exp,
+  };
   const payloadB64 = base64UrlEncode(enc.encode(JSON.stringify(payload)));
   const key = await getHmacKey();
   const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(payloadB64));
@@ -106,6 +116,20 @@ export async function requireClientSession(
 ): Promise<ClientSessionPayload | null> {
   const raw = req.cookies.get(CLIENT_COOKIE_NAME)?.value;
   return verifyClientSessionToken(raw);
+}
+
+/**
+ * Enforces strict multi-tenant boundary: client accounts are pinned to their own
+ * session.clientId and can never switch to another client's UUID.
+ */
+export function resolveAuthorizedClientId(
+  session: ClientSessionPayload,
+  requestedClientId?: string | null
+): string | null {
+  if (!session.isMasterOwner && session.clientId) {
+    return session.clientId;
+  }
+  return requestedClientId || session.clientId || null;
 }
 
 /**
